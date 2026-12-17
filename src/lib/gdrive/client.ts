@@ -140,6 +140,54 @@ export async function updateDriveFolder(
 }
 
 /**
+ * Find an existing non-trashed folder by exact name under parentFolderId (without creating it).
+ */
+export async function findDriveFolder(
+  name: string,
+  parentFolderId: string
+): Promise<string | null> {
+  if (!isDriveConfigured() || !name || !parentFolderId) return null;
+  const token = await getDriveAccessToken();
+  const safeName = name.replace(/'/g, "\\'");
+  const query = `name='${safeName}' and mimeType='application/vnd.google-apps.folder' and '${parentFolderId}' in parents and trashed=false`;
+
+  const searchRes = await fetch(
+    `${DRIVE_FILES_URL}?q=${encodeURIComponent(query)}&fields=files(id)&pageSize=1`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+    }
+  );
+  if (!searchRes.ok) return null;
+  const data = (await searchRes.json()) as { files?: Array<{ id: string }> };
+  return data.files?.[0]?.id ?? null;
+}
+
+/**
+ * Move a file or folder (including all nested subfolders & files) to Google Drive Trash.
+ * Using Trash removes it immediately from the active folder structure while keeping a
+ * 30-day recovery safety net in Google Drive Trash.
+ */
+export async function trashDriveItem(fileOrFolderId: string): Promise<void> {
+  if (!isDriveConfigured() || !fileOrFolderId) return;
+  const token = await getDriveAccessToken();
+  const res = await fetch(`${DRIVE_FILES_URL}/${encodeURIComponent(fileOrFolderId)}`, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ trashed: true }),
+  });
+
+  // 404 means already deleted/missing in Drive — safe to ignore
+  if (!res.ok && res.status !== 404) {
+    const errText = await res.text();
+    throw new Error(`Failed to trash Drive item "${fileOrFolderId}" (${res.status}): ${errText}`);
+  }
+}
+
+/**
  * Option A: Initiate a Google Drive Resumable Upload session on the server and return
  * ONLY the authenticated single-file `sessionUri` to the browser.
  *

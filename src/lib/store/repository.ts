@@ -30,8 +30,10 @@ import type {
 } from '@/lib/domain/types';
 import {
   ensureDriveFolder,
+  findDriveFolder,
   getDriveRootFolderId,
   isDriveConfigured,
+  trashDriveItem,
   updateDriveFolder,
 } from '@/lib/gdrive/client';
 
@@ -753,7 +755,8 @@ export async function deleteNodeCascade(
   engineer = 'Syahdan Hanif (Shift 1)'
 ): Promise<{ deletedCount: number; targetName: string } | null> {
   const all = await listAllNodes();
-  const target = all.find((n) => n.id === nodeId);
+  const byId = new Map(all.map((n) => [n.id, n]));
+  const target = byId.get(nodeId);
   if (!target) return null;
 
   const idsToRemove = new Set<string>([nodeId]);
@@ -765,6 +768,57 @@ export async function deleteNodeCascade(
         idsToRemove.add(n.id);
         changed = true;
       }
+    }
+  }
+
+  // Synchronize deletion with Google Drive (moves folder & all nested program files to Drive Trash)
+  if (isDriveConfigured()) {
+    try {
+      let targetDriveFolderId = target.driveFolderId || null;
+
+      // Fallback lookup by folder path in case target was created before driveFolderId was persisted
+      if (!targetDriveFolderId) {
+        const chain: TreeNodeRecord[] = [];
+        let cur: TreeNodeRecord | undefined = target;
+        while (cur) {
+          chain.unshift(cur);
+          cur = cur.parentId ? byId.get(cur.parentId) : undefined;
+        }
+        let parentDriveId: string | null = getDriveRootFolderId();
+        for (const item of chain) {
+          if (item.driveFolderId) {
+            parentDriveId = item.driveFolderId;
+          } else if (parentDriveId) {
+            parentDriveId = await findDriveFolder(item.name, parentDriveId);
+          }
+        }
+        targetDriveFolderId = parentDriveId;
+      }
+
+      if (targetDriveFolderId) {
+        // Trashing the target folder removes it and every nested subfolder/file in Drive
+        await trashDriveItem(targetDriveFolderId);
+      } else {
+        // If target folder itself wasn't in Drive, clean up any descendant folders/files that were
+        const trashedIds = new Set<string>();
+        for (const id of idsToRemove) {
+          const item = byId.get(id);
+          if (!item) continue;
+          if (item.driveFolderId && !trashedIds.has(item.driveFolderId)) {
+            await trashDriveItem(item.driveFolderId);
+            trashedIds.add(item.driveFolderId);
+          } else if (item.versions && item.versions.length > 0) {
+            for (const v of item.versions) {
+              if (v.driveFileId && !trashedIds.has(v.driveFileId)) {
+                await trashDriveItem(v.driveFileId);
+                trashedIds.add(v.driveFileId);
+              }
+            }
+          }
+        }
+      }
+    } catch (err) {
+      console.error('Drive folder delete sync failed:', err);
     }
   }
 
