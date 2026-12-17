@@ -1,9 +1,15 @@
 import { NextResponse } from 'next/server';
+import { getSessionUser } from '@/lib/auth/session';
+import {
+  buildStandardProgramFileName,
+  extractFileExtension,
+  normalizeExtension,
+} from '@/lib/domain/registry';
 import {
   initiateDirectResumableUpload,
   isDriveConfigured,
 } from '@/lib/gdrive/client';
-import { ensureNodeDriveFolder } from '@/lib/store/repository';
+import { ensureNodeDriveFolder, listAllNodes } from '@/lib/store/repository';
 
 /**
  * Option A — Zero-Bandwidth Vercel Direct Resumable Upload
@@ -15,18 +21,50 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    const user = await getSessionUser();
+    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
     const { id } = await context.params;
     const body = (await request.json()) as {
       fileName: string;
       version: string;
       fileSize: number;
       mimeType?: string;
+      bypassExtension?: boolean;
+      isInitial?: boolean;
     };
+
+    const all = await listAllNodes();
+    const eq = all.find((n) => n.id === id && n.kind === 'equipment');
+    if (!eq) {
+      return NextResponse.json({ error: 'Equipment tidak ditemukan.' }, { status: 404 });
+    }
+
+    const parentNode = eq.parentId ? all.find((n) => n.id === eq.parentId) : null;
+    const uploadedExt = extractFileExtension(body.fileName);
+    const requiredExt = normalizeExtension(eq.allowedExtension);
+
+    if (!body.isInitial && requiredExt && !body.bypassExtension && uploadedExt !== requiredExt) {
+      return NextResponse.json(
+        {
+          error: `Ekstensi file tidak sesuai (${uploadedExt || 'tanpa ekstensi'}). Harus ${requiredExt} atau centang Bypass.`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const driveFileName = buildStandardProgramFileName({
+      parentName: parentNode?.name,
+      equipmentName: eq.name,
+      version: body.version || 'v1.0',
+      extension: uploadedExt || requiredExt,
+    });
 
     if (!isDriveConfigured()) {
       return NextResponse.json({
         mode: 'demo',
         sessionUri: null,
+        driveFileName,
         message: 'Google Drive belum dikonfigurasi. Menyimpan metadata revisi dalam mode demo.',
       });
     }
@@ -38,15 +76,6 @@ export async function POST(
         { status: 500 }
       );
     }
-
-    // Format filename cleanly in Drive with version tag: e.g. MixPress_L01_v2.5.gxw
-    const cleanVer = (body.version || 'v1.0').replace(/[^a-zA-Z0-9._-]/g, '');
-    const origName = (body.fileName || 'Program.bin').trim();
-    const dotIdx = origName.lastIndexOf('.');
-    const driveFileName =
-      dotIdx > 0
-        ? `${origName.slice(0, dotIdx)}_${cleanVer}${origName.slice(dotIdx)}`
-        : `${origName}_${cleanVer}`;
 
     const origin = request.headers.get('origin') || '';
     const { sessionUri } = await initiateDirectResumableUpload({

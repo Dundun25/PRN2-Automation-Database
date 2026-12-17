@@ -16,6 +16,7 @@ const createNodeSchema = z.object({
   software: z.string().optional(),
   softwareVer: z.string().optional(),
   fileName: z.string().optional(),
+  allowedExtension: z.string().nullable().optional(),
   configBlocks: z.array(z.any()).optional(),
 });
 

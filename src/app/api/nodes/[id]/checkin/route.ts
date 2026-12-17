@@ -5,6 +5,7 @@ import {
   formatActorLabel,
 } from '@/lib/auth/rbac';
 import { getSessionUser } from '@/lib/auth/session';
+import { extractFileExtension, normalizeExtension } from '@/lib/domain/registry';
 import { getDriveFileMetadata, isDriveConfigured } from '@/lib/gdrive/client';
 import { checkInEquipmentVersion, listAllNodes } from '@/lib/store/repository';
 
@@ -41,6 +42,7 @@ export async function POST(
       fileName: string;
       sizeBytes?: number;
       hasFile?: boolean;
+      bypassExtension?: boolean;
       driveFileId?: string | null;
       driveWebViewLink?: string | null;
       note: string;
@@ -63,6 +65,17 @@ export async function POST(
     if (!isDriveConfigured() && !body.hasFile && !body.driveFileId && !Number(body.sizeBytes || 0)) {
       return NextResponse.json(
         { error: 'File program baru wajib dipilih sebelum Check-In.' },
+        { status: 400 }
+      );
+    }
+
+    const requiredExt = normalizeExtension(existing.allowedExtension);
+    const uploadedExt = extractFileExtension(body.fileName);
+    if (requiredExt && !body.bypassExtension && uploadedExt !== requiredExt) {
+      return NextResponse.json(
+        {
+          error: `Ekstensi file tidak sesuai (${uploadedExt || 'tanpa ekstensi'}). Harus ${requiredExt} atau centang Bypass.`,
+        },
         { status: 400 }
       );
     }
@@ -93,6 +106,7 @@ export async function POST(
       sha256,
       engineer: formatActorLabel(user),
       note: body.note,
+      bypassExtension: Boolean(body.bypassExtension),
     });
 
     if (!updated) {

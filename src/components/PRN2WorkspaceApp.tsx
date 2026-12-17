@@ -15,10 +15,13 @@ import {
 } from '@/lib/auth/rbac';
 import {
   assetClassRegistry,
+  buildStandardProgramFileName,
   configBlockRegistry,
   EQUIPMENT_BRAND_OPTIONS,
+  extractFileExtension,
   getNextVersionString,
   isPanelNode,
+  normalizeExtension,
   PRESET_FOLDER_TYPES,
 } from '@/lib/domain/registry';
 import type {
@@ -107,6 +110,7 @@ export function PRN2WorkspaceApp({
   const [catalog, setCatalog] = useState<EquipmentCatalog>(initialCatalog);
   const [status, setStatus] = useState<SystemStatus>(initialStatus);
 
+  const isAdmin = currentUser.role === 'admin';
   const allowEdit = canCreateOrEditNode(currentUser.role);
   const allowMoveDelete = canMoveOrDeleteNode(currentUser.role);
   const allowRestore = canRestoreVersion(currentUser.role);
@@ -138,6 +142,12 @@ export function PRN2WorkspaceApp({
     newPassword: string;
     confirmPassword: string;
   } | null>(null);
+  const [confirmModal, setConfirmModal] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    onConfirm: () => Promise<void> | void;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
@@ -165,6 +175,7 @@ export function PRN2WorkspaceApp({
     software: string;
     softwareVer: string;
     fileName: string;
+    allowedExtension: string;
     configBlocks: ConfigBlockInstance[];
     initialFile: File | null;
     uploading: boolean;
@@ -188,6 +199,7 @@ export function PRN2WorkspaceApp({
     software: string;
     softwareVer: string;
     fileName: string;
+    allowedExtension: string;
     equipBlocks: ConfigBlockInstance[];
   } | null>(null);
 
@@ -204,6 +216,7 @@ export function PRN2WorkspaceApp({
     engineer: string;
     note: string;
     file: File | null;
+    bypassExtension: boolean;
     uploadPct: number;
     uploading: boolean;
   } | null>(null);
@@ -534,6 +547,7 @@ export function PRN2WorkspaceApp({
       software: '',
       softwareVer: '',
       fileName: '',
+      allowedExtension: '',
       configBlocks: cls.createDefaultConfigBlocks(configBlockRegistry),
       initialFile: null,
       uploading: false,
@@ -557,6 +571,7 @@ export function PRN2WorkspaceApp({
       software: node.software || '',
       softwareVer: node.softwareVer || '',
       fileName: node.fileName || '',
+      allowedExtension: normalizeExtension(node.allowedExtension) || extractFileExtension(node.fileName) || '',
       configBlocks: (node.configBlocks || []).map((b) => ({
         ...b,
         values: { ...(b.values || {}) },
@@ -587,6 +602,7 @@ export function PRN2WorkspaceApp({
       software: node.software || '',
       softwareVer: node.softwareVer || '',
       fileName: node.fileName || '',
+      allowedExtension: normalizeExtension(node.allowedExtension) || extractFileExtension(node.fileName) || '',
       equipBlocks: (node.configBlocks || []).map((b) => ({ ...b, values: { ...(b.values || {}) } })),
     });
   };
@@ -642,7 +658,7 @@ export function PRN2WorkspaceApp({
           ? equipModal.customBrand.trim() || 'Lainnya'
           : equipModal.brandSelect;
       const initialFile = equipModal.mode === 'create' ? equipModal.initialFile : null;
-      const payload = {
+      const payload: Record<string, unknown> = {
         kind: 'equipment' as const,
         name: equipModal.name.trim(),
         parentId: equipModal.parentId || null,
@@ -651,9 +667,17 @@ export function PRN2WorkspaceApp({
         cpuModel: equipModal.cpuModel.trim(),
         software: equipModal.software.trim(),
         softwareVer: equipModal.softwareVer.trim(),
-        fileName: equipModal.fileName.trim() || initialFile?.name || '',
+        fileName: initialFile?.name || equipModal.fileName.trim(),
         configBlocks: equipModal.configBlocks,
       };
+      if (equipModal.mode === 'create' || isAdmin) {
+        const ext =
+          normalizeExtension(equipModal.allowedExtension) ||
+          extractFileExtension(initialFile?.name);
+        if (ext || isAdmin) {
+          payload.allowedExtension = ext || null;
+        }
+      }
       const res =
         equipModal.mode === 'edit' && equipModal.targetId
           ? await fetch(`/api/nodes/${equipModal.targetId}`, {
@@ -666,7 +690,10 @@ export function PRN2WorkspaceApp({
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(payload),
             });
-      if (!res.ok) throw new Error('Gagal menyimpan equipment.');
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errData.error || 'Gagal menyimpan equipment.');
+      }
       const data = await res.json();
 
       // If an initial program file was selected, upload it directly to Google Drive & attach to v1.0
@@ -676,6 +703,7 @@ export function PRN2WorkspaceApp({
           nodeId: data.node.id,
           file: initialFile,
           version: 'v1.0',
+          isInitial: true,
           onProgress: (pct) => {
             setEquipModal((prev) => (prev ? { ...prev, uploadPct: Math.round(pct) } : null));
           },
@@ -698,7 +726,7 @@ export function PRN2WorkspaceApp({
       await refreshData();
       if (data.node?.id) {
         setSelectedNodeId(data.node.id);
-        if (payload.parentId) setExpandedIds((prev) => ({ ...prev, [payload.parentId!]: true }));
+        if (payload.parentId) setExpandedIds((prev) => ({ ...prev, [String(payload.parentId)]: true }));
       }
       setEquipModal(null);
       addToast(
@@ -743,7 +771,9 @@ export function PRN2WorkspaceApp({
         body.cpuModel = detailModal.cpuModel.trim();
         body.software = detailModal.software.trim();
         body.softwareVer = detailModal.softwareVer.trim();
-        body.fileName = detailModal.fileName.trim() || node.fileName;
+        if (isAdmin) {
+          body.allowedExtension = normalizeExtension(detailModal.allowedExtension) || null;
+        }
         body.configBlocks = detailModal.equipBlocks;
       }
 
@@ -752,7 +782,10 @@ export function PRN2WorkspaceApp({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      if (!res.ok) throw new Error('Gagal menyimpan detail.');
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errData.error || 'Gagal menyimpan detail.');
+      }
       await refreshData();
       setDetailModal(null);
       addToast(`Detail "${node.name}" berhasil disimpan.`, 'success');
@@ -804,17 +837,18 @@ export function PRN2WorkspaceApp({
     }
   };
 
-  const handleCheckOutSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!checkOutModal) return;
+  const executeCheckOut = async (nodeId: string, note: string) => {
     setBusy(true);
     try {
-      const res = await fetch(`/api/nodes/${checkOutModal.nodeId}/checkout`, {
+      const res = await fetch(`/api/nodes/${nodeId}/checkout`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ engineer: checkOutModal.engineer, note: checkOutModal.note }),
+        body: JSON.stringify({ note }),
       });
-      if (!res.ok) throw new Error('Check-Out gagal.');
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errData.error || 'Check-Out gagal.');
+      }
       await refreshData();
       setCheckOutModal(null);
       addToast('Equipment berhasil di-Check-Out.', 'success');
@@ -825,11 +859,27 @@ export function PRN2WorkspaceApp({
     }
   };
 
-  const handleCancelCheckOut = async (nodeId: string) => {
+  const handleCheckOutSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!checkOutModal) return;
+    const eq = nodeMap.get(checkOutModal.nodeId);
+    const { nodeId, note } = checkOutModal;
+    setConfirmModal({
+      title: 'Konfirmasi Check-Out',
+      message: `Kunci "${eq?.name || 'equipment'}" untuk modifikasi program?`,
+      confirmLabel: 'Ya, Check-Out',
+      onConfirm: () => executeCheckOut(nodeId, note),
+    });
+  };
+
+  const executeCancelCheckOut = async (nodeId: string) => {
     setBusy(true);
     try {
       const res = await fetch(`/api/nodes/${nodeId}/checkout`, { method: 'DELETE' });
-      if (!res.ok) throw new Error('Gagal membatalkan Check-Out.');
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errData.error || 'Gagal membatalkan Check-Out.');
+      }
       await refreshData();
       addToast('Lock Check-Out dibatalkan.', 'info');
     } catch (err) {
@@ -839,7 +889,72 @@ export function PRN2WorkspaceApp({
     }
   };
 
-  const handleCheckInSubmit = async (e: React.FormEvent) => {
+  const handleCancelCheckOut = (nodeId: string) => {
+    const eq = nodeMap.get(nodeId);
+    const isForce =
+      isAdmin &&
+      eq?.checkedOutBy &&
+      eq.checkedOutBy.toLowerCase() !== actorLabel.toLowerCase();
+    setConfirmModal({
+      title: isForce ? 'Konfirmasi Force Unlock' : 'Konfirmasi Batalkan Lock',
+      message: isForce
+        ? `Paksa buka kunci "${eq?.name || 'equipment'}" milik ${eq?.checkedOutBy}?`
+        : `Batalkan Check-Out pada "${eq?.name || 'equipment'}"?`,
+      confirmLabel: isForce ? 'Ya, Force Unlock' : 'Ya, Batalkan',
+      onConfirm: () => executeCancelCheckOut(nodeId),
+    });
+  };
+
+  const executeCheckIn = async (snapshot: {
+    nodeId: string;
+    version: string;
+    note: string;
+    file: File;
+    bypassExtension: boolean;
+  }) => {
+    const eq = nodeMap.get(snapshot.nodeId);
+    if (!eq) return;
+
+    setCheckInModal((prev) => (prev ? { ...prev, uploading: true, uploadPct: 5 } : null));
+    try {
+      const uploadRes = await uploadFileDirectToDrive({
+        nodeId: eq.id,
+        file: snapshot.file,
+        version: snapshot.version,
+        bypassExtension: snapshot.bypassExtension,
+        onProgress: (pct) => {
+          setCheckInModal((prev) => (prev ? { ...prev, uploadPct: Math.round(pct) } : null));
+        },
+      });
+
+      const res = await fetch(`/api/nodes/${eq.id}/checkin`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          version: snapshot.version,
+          fileName: snapshot.file.name,
+          sizeBytes: uploadRes.sizeBytes,
+          hasFile: true,
+          bypassExtension: snapshot.bypassExtension,
+          driveFileId: uploadRes.driveFileId,
+          driveWebViewLink: uploadRes.driveWebViewLink,
+          note: snapshot.note,
+        }),
+      });
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errData.error || 'Check-In gagal.');
+      }
+      await refreshData();
+      setCheckInModal(null);
+      addToast(`${eq.name} berhasil Check-In ke ${snapshot.version}.`, 'success');
+    } catch (err) {
+      setCheckInModal((prev) => (prev ? { ...prev, uploading: false } : null));
+      addToast(err instanceof Error ? err.message : 'Check-In gagal.', 'error');
+    }
+  };
+
+  const handleCheckInSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!checkInModal) return;
     const eq = nodeMap.get(checkInModal.nodeId);
@@ -850,43 +965,34 @@ export function PRN2WorkspaceApp({
       return;
     }
 
-    setCheckInModal((prev) => (prev ? { ...prev, uploading: true, uploadPct: 5 } : null));
-    try {
-      const finalFileName = checkInModal.file.name;
-      const uploadRes = await uploadFileDirectToDrive({
-        nodeId: eq.id,
-        file: checkInModal.file,
-        version: checkInModal.version,
-        onProgress: (pct) => {
-          setCheckInModal((prev) => (prev ? { ...prev, uploadPct: Math.round(pct) } : null));
-        },
-      });
-
-      const res = await fetch(`/api/nodes/${eq.id}/checkin`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          version: checkInModal.version,
-          fileName: finalFileName,
-          sizeBytes: uploadRes.sizeBytes,
-          hasFile: true,
-          driveFileId: uploadRes.driveFileId,
-          driveWebViewLink: uploadRes.driveWebViewLink,
-          engineer: checkInModal.engineer,
-          note: checkInModal.note,
-        }),
-      });
-      if (!res.ok) {
-        const errData = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(errData.error || 'Check-In gagal.');
-      }
-      await refreshData();
-      setCheckInModal(null);
-      addToast(`${eq.name} berhasil Check-In ke ${checkInModal.version}.`, 'success');
-    } catch (err) {
-      setCheckInModal((prev) => (prev ? { ...prev, uploading: false } : null));
-      addToast(err instanceof Error ? err.message : 'Check-In gagal.', 'error');
+    const requiredExt = normalizeExtension(eq.allowedExtension);
+    const uploadedExt = extractFileExtension(checkInModal.file.name);
+    if (requiredExt && !checkInModal.bypassExtension && uploadedExt !== requiredExt) {
+      addToast(`Ekstensi file harus ${requiredExt} atau centang Bypass.`, 'error');
+      return;
     }
+
+    const parentNode = eq.parentId ? nodeMap.get(eq.parentId) : null;
+    const previewFile = buildStandardProgramFileName({
+      parentName: parentNode?.name,
+      equipmentName: eq.name,
+      version: checkInModal.version,
+      extension: uploadedExt || requiredExt,
+    });
+    const snapshot = {
+      nodeId: checkInModal.nodeId,
+      version: checkInModal.version,
+      note: checkInModal.note,
+      file: checkInModal.file,
+      bypassExtension: checkInModal.bypassExtension,
+    };
+
+    setConfirmModal({
+      title: 'Konfirmasi Check-In',
+      message: `Upload versi ${snapshot.version} (${previewFile})${snapshot.bypassExtension ? ' [Bypass]' : ''}?`,
+      confirmLabel: 'Ya, Upload & Check-In',
+      onConfirm: () => executeCheckIn(snapshot),
+    });
   };
 
   const handleRestoreSubmit = async () => {
@@ -1846,6 +1952,7 @@ export function PRN2WorkspaceApp({
                                       engineer: actorLabel,
                                       note: selectedNode.checkedOutNote || '',
                                       file: null,
+                                      bypassExtension: false,
                                       uploadPct: 0,
                                       uploading: false,
                                     })
@@ -2305,13 +2412,14 @@ export function PRN2WorkspaceApp({
                       />
                     </div>
                     <div>
-                      <label className="block text-[12px] font-semibold mb-1.5">Nama File Program</label>
+                      <label className="block text-[12px] font-semibold mb-1.5">Ekstensi File</label>
                       <input
                         type="text"
-                        value={equipModal.fileName}
-                        onChange={(e) => setEquipModal({ ...equipModal, fileName: e.target.value })}
-                        placeholder="MixPress_L01.gxw"
-                        className="ra-input w-full font-mono"
+                        disabled={!isAdmin}
+                        value={equipModal.allowedExtension}
+                        onChange={(e) => setEquipModal({ ...equipModal, allowedExtension: e.target.value })}
+                        placeholder={isAdmin ? '.gx3, .gxw, .exob' : 'Otomatis dari file'}
+                        className="ra-input w-full font-mono disabled:opacity-65"
                       />
                     </div>
                   </div>
@@ -2349,22 +2457,21 @@ export function PRN2WorkspaceApp({
                   {equipModal.mode === 'create' && (
                     <div className="space-y-2">
                       <label className="block text-[12px] font-semibold">
-                        File Program Awal <span className="font-normal" style={{ color: 'var(--text-muted)' }}>(Initial Push v1.0)</span>
+                        File Program Awal <span className="font-normal" style={{ color: 'var(--text-muted)' }}>(v1.0)</span>
                       </label>
                       <input
                         type="file"
                         disabled={equipModal.uploading}
                         onChange={(e) => {
                           const picked = e.target.files?.[0] || null;
+                          const detected = extractFileExtension(picked?.name);
                           setEquipModal((prev) =>
                             prev
                               ? {
                                   ...prev,
                                   initialFile: picked,
-                                  fileName:
-                                    picked && (!prev.fileName.trim() || prev.fileName === prev.initialFile?.name)
-                                      ? picked.name
-                                      : prev.fileName,
+                                  fileName: picked ? picked.name : '',
+                                  allowedExtension: detected || prev.allowedExtension,
                                 }
                               : null
                           );
@@ -2665,12 +2772,14 @@ export function PRN2WorkspaceApp({
                           />
                         </div>
                         <div>
-                          <label className="block text-[12px] font-semibold mb-1.5">Nama File Program</label>
+                          <label className="block text-[12px] font-semibold mb-1.5">Ekstensi File</label>
                           <input
                             type="text"
-                            value={detailModal.fileName}
-                            onChange={(e) => setDetailModal({ ...detailModal, fileName: e.target.value })}
-                            className="ra-input w-full font-mono"
+                            disabled={!isAdmin}
+                            value={detailModal.allowedExtension}
+                            onChange={(e) => setDetailModal({ ...detailModal, allowedExtension: e.target.value })}
+                            placeholder={isAdmin ? '.gx3, .gxw, .exob' : 'Otomatis'}
+                            className="ra-input w-full font-mono disabled:opacity-65"
                           />
                         </div>
                       </div>
@@ -2767,89 +2876,121 @@ export function PRN2WorkspaceApp({
       )}
 
       {/* MODAL: CHECK-IN NEW VERSION (WITH DIRECT RESUMABLE UPLOAD TO GOOGLE DRIVE) */}
-      {checkInModal && (
-        <div className="fixed inset-0 bg-black/55 z-50 flex items-center justify-center p-4">
-          <div className="ra-card w-full max-w-[520px] overflow-hidden">
-            <div className="px-6 py-4 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-hairline)' }}>
-              <h3 className="text-[18px] font-semibold" style={{ color: 'var(--crimson)' }}>Check-In New Version</h3>
-              <button type="button" disabled={checkInModal.uploading} onClick={() => setCheckInModal(null)} className="btn-outline !h-7 !w-7 !p-0 !border-transparent">✕</button>
-            </div>
-            <form onSubmit={handleCheckInSubmit} className="p-6 space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-[12px] font-semibold mb-1.5">Versi Baru</label>
-                  <input
-                    type="text"
-                    required
-                    value={checkInModal.version}
-                    onChange={(e) => setCheckInModal({ ...checkInModal, version: e.target.value })}
-                    className="ra-input w-full font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[12px] font-semibold mb-1.5">User</label>
-                  <div
-                    className="ra-input w-full flex items-center truncate"
-                    style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
-                  >
-                    {actorLabel}
-                  </div>
-                </div>
-              </div>
+      {checkInModal && (() => {
+        const eq = nodeMap.get(checkInModal.nodeId);
+        const requiredExt = normalizeExtension(eq?.allowedExtension);
+        const pickedExt = extractFileExtension(checkInModal.file?.name);
+        const extMismatch = Boolean(
+          checkInModal.file && requiredExt && pickedExt !== requiredExt
+        );
+        const blockedByExt = extMismatch && !checkInModal.bypassExtension;
 
-              <div>
-                <label className="block text-[12px] font-semibold mb-1.5">
-                  File Program Baru <span style={{ color: 'var(--crimson)' }}>*</span>
-                </label>
-                <input
-                  type="file"
-                  required
-                  disabled={checkInModal.uploading}
-                  onChange={(e) => setCheckInModal({ ...checkInModal, file: e.target.files?.[0] || null })}
-                  className="ra-input w-full text-xs"
-                />
+        return (
+          <div className="fixed inset-0 bg-black/55 z-50 flex items-center justify-center p-4">
+            <div className="ra-card w-full max-w-[520px] overflow-hidden">
+              <div className="px-6 py-4 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-hairline)' }}>
+                <h3 className="text-[18px] font-semibold" style={{ color: 'var(--crimson)' }}>Check-In New Version</h3>
+                <button type="button" disabled={checkInModal.uploading} onClick={() => setCheckInModal(null)} className="btn-outline !h-7 !w-7 !p-0 !border-transparent">✕</button>
               </div>
-
-              {checkInModal.uploading && (
-                <div className="space-y-1">
-                  <div className="flex justify-between text-xs font-mono">
-                    <span>Uploading...</span>
-                    <span>{checkInModal.uploadPct}%</span>
-                  </div>
-                  <div className="w-full h-2 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--progress-track)' }}>
-                    <div
-                      className="h-full transition-all duration-150"
-                      style={{ backgroundColor: 'var(--steel-blue)', width: `${checkInModal.uploadPct}%` }}
+              <form onSubmit={handleCheckInSubmit} className="p-6 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-[12px] font-semibold mb-1.5">Versi Baru</label>
+                    <input
+                      type="text"
+                      required
+                      value={checkInModal.version}
+                      onChange={(e) => setCheckInModal({ ...checkInModal, version: e.target.value })}
+                      className="ra-input w-full font-mono"
                     />
                   </div>
+                  <div>
+                    <label className="block text-[12px] font-semibold mb-1.5">User</label>
+                    <div
+                      className="ra-input w-full flex items-center truncate"
+                      style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+                    >
+                      {actorLabel}
+                    </div>
+                  </div>
                 </div>
-              )}
 
-              <div>
-                <label className="block text-[12px] font-semibold mb-1.5">Catatan Perubahan</label>
-                <textarea
-                  rows={3}
-                  required
-                  value={checkInModal.note}
-                  onChange={(e) => setCheckInModal({ ...checkInModal, note: e.target.value })}
-                  className="ra-input w-full"
-                />
-              </div>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="block text-[12px] font-semibold">
+                      File Program Baru <span style={{ color: 'var(--crimson)' }}>*</span>
+                    </label>
+                    {requiredExt && (
+                      <span className="proto-port-tag font-mono">{requiredExt}</span>
+                    )}
+                  </div>
+                  <input
+                    type="file"
+                    required
+                    accept={requiredExt && !checkInModal.bypassExtension ? requiredExt : undefined}
+                    disabled={checkInModal.uploading}
+                    onChange={(e) => setCheckInModal({ ...checkInModal, file: e.target.files?.[0] || null })}
+                    className="ra-input w-full text-xs"
+                  />
+                  {blockedByExt && (
+                    <div className="text-[11.5px] font-medium" style={{ color: 'var(--crimson)' }}>
+                      Ekstensi tidak sesuai ({pickedExt || 'tanpa ekstensi'}). Harus {requiredExt}.
+                    </div>
+                  )}
+                  <label className="inline-flex items-center gap-2 text-[12px] cursor-pointer select-none" style={{ color: 'var(--text-muted)' }}>
+                    <input
+                      type="checkbox"
+                      disabled={checkInModal.uploading}
+                      checked={checkInModal.bypassExtension}
+                      onChange={(e) =>
+                        setCheckInModal({ ...checkInModal, bypassExtension: e.target.checked })
+                      }
+                    />
+                    <span>Bypass ekstensi</span>
+                  </label>
+                </div>
 
-              <div className="pt-3 border-t flex justify-end gap-2.5" style={{ borderColor: 'var(--border-hairline)' }}>
-                <button type="button" disabled={checkInModal.uploading} onClick={() => setCheckInModal(null)} className="btn-slate">Batal</button>
-                <button
-                  type="submit"
-                  disabled={checkInModal.uploading || !checkInModal.file}
-                  className="btn-crimson disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {checkInModal.uploading ? 'Uploading...' : 'Upload & Check-In'}
-                </button>
-              </div>
-            </form>
+                {checkInModal.uploading && (
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-xs font-mono">
+                      <span>Uploading...</span>
+                      <span>{checkInModal.uploadPct}%</span>
+                    </div>
+                    <div className="w-full h-2 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--progress-track)' }}>
+                      <div
+                        className="h-full transition-all duration-150"
+                        style={{ backgroundColor: 'var(--steel-blue)', width: `${checkInModal.uploadPct}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-[12px] font-semibold mb-1.5">Catatan Perubahan</label>
+                  <textarea
+                    rows={3}
+                    required
+                    value={checkInModal.note}
+                    onChange={(e) => setCheckInModal({ ...checkInModal, note: e.target.value })}
+                    className="ra-input w-full"
+                  />
+                </div>
+
+                <div className="pt-3 border-t flex justify-end gap-2.5" style={{ borderColor: 'var(--border-hairline)' }}>
+                  <button type="button" disabled={checkInModal.uploading} onClick={() => setCheckInModal(null)} className="btn-slate">Batal</button>
+                  <button
+                    type="submit"
+                    disabled={checkInModal.uploading || !checkInModal.file || blockedByExt}
+                    className="btn-crimson disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {checkInModal.uploading ? 'Uploading...' : 'Upload & Check-In'}
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* MODAL: RESTORE */}
       {restoreModal && (
@@ -2977,6 +3118,48 @@ export function PRN2WorkspaceApp({
                 <button type="submit" disabled={busy} className="btn-crimson">Simpan Password</button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: ACTION CONFIRMATION */}
+      {confirmModal && (
+        <div className="fixed inset-0 bg-black/60 z-[65] flex items-center justify-center p-4">
+          <div className="ra-card w-full max-w-[440px] overflow-hidden shadow-xl">
+            <div className="px-6 py-4 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-hairline)' }}>
+              <h3 className="text-[17px] font-semibold" style={{ color: 'var(--crimson)' }}>
+                {confirmModal.title}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setConfirmModal(null)}
+                className="btn-outline !h-7 !w-7 !p-0 !border-transparent"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              <p className="text-[13px] break-words" style={{ color: 'var(--text-primary)' }}>
+                {confirmModal.message}
+              </p>
+              <div className="pt-3 border-t flex justify-end gap-2.5" style={{ borderColor: 'var(--border-hairline)' }}>
+                <button type="button" onClick={() => setConfirmModal(null)} className="btn-slate">
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    const action = confirmModal.onConfirm;
+                    setConfirmModal(null);
+                    void action();
+                  }}
+                  className="btn-crimson"
+                >
+                  {confirmModal.confirmLabel}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

@@ -43,6 +43,7 @@ export const nodes = pgTable(
     software: text('software'),
     softwareVer: text('software_ver'),
     fileName: text('file_name'),
+    allowedExtension: text('allowed_extension'),
     currentVersion: text('current_version'),
     status: text('status').default('synced'), // 'synced' | 'checked_out'
     checkedOutBy: text('checked_out_by'),

@@ -3,6 +3,7 @@ export interface DirectUploadResult {
   driveFileId: string | null;
   driveWebViewLink: string | null;
   sizeBytes: number;
+  standardFileName?: string;
 }
 
 /**
@@ -14,9 +15,11 @@ export async function uploadFileDirectToDrive(params: {
   nodeId: string;
   file: File;
   version: string;
+  bypassExtension?: boolean;
+  isInitial?: boolean;
   onProgress?: (pct: number, loaded: number, total: number) => void;
 }): Promise<DirectUploadResult> {
-  const { nodeId, file, version, onProgress } = params;
+  const { nodeId, file, version, bypassExtension, isInitial, onProgress } = params;
 
   const sessionRes = await fetch(`/api/nodes/${encodeURIComponent(nodeId)}/upload-session`, {
     method: 'POST',
@@ -26,6 +29,8 @@ export async function uploadFileDirectToDrive(params: {
       version,
       fileSize: file.size,
       mimeType: file.type || 'application/octet-stream',
+      bypassExtension: Boolean(bypassExtension),
+      isInitial: Boolean(isInitial),
     }),
   });
 
@@ -37,6 +42,7 @@ export async function uploadFileDirectToDrive(params: {
   const sessionData = (await sessionRes.json()) as {
     mode: 'drive' | 'demo';
     sessionUri: string | null;
+    driveFileName?: string;
   };
 
   if (sessionData.mode !== 'drive' || !sessionData.sessionUri) {
@@ -46,6 +52,7 @@ export async function uploadFileDirectToDrive(params: {
       driveFileId: null,
       driveWebViewLink: null,
       sizeBytes: file.size,
+      standardFileName: sessionData.driveFileName,
     };
   }
 
@@ -88,5 +95,6 @@ export async function uploadFileDirectToDrive(params: {
     driveFileId: uploaded.id,
     driveWebViewLink: uploaded.webViewLink || null,
     sizeBytes: file.size,
+    standardFileName: sessionData.driveFileName,
   };
 }

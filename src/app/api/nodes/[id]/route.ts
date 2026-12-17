@@ -5,6 +5,7 @@ import {
   formatActorLabel,
 } from '@/lib/auth/rbac';
 import { getSessionUser } from '@/lib/auth/session';
+import { normalizeExtension } from '@/lib/domain/registry';
 import { deleteNodeCascade, listAllNodes, updateNode } from '@/lib/store/repository';
 
 export async function PATCH(
@@ -37,6 +38,19 @@ export async function PATCH(
         { error: 'Akses ditolak. Hanya Engineer atau Admin yang dapat mengedit data.' },
         { status: 403 }
       );
+    }
+
+    // Only Admin can modify allowedExtension on an equipment
+    if (body.allowedExtension !== undefined && user.role !== 'admin') {
+      const requestedExt = normalizeExtension(String(body.allowedExtension || ''));
+      const currentExt = normalizeExtension(existing.allowedExtension);
+      if (requestedExt !== currentExt) {
+        return NextResponse.json(
+          { error: 'Hanya Admin yang dapat mengubah ekstensi file yang diizinkan.' },
+          { status: 403 }
+        );
+      }
+      delete body.allowedExtension;
     }
 
     const updated = await updateNode(id, {

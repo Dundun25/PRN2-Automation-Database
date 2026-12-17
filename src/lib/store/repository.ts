@@ -10,11 +10,15 @@ import {
 } from '@/db/schema';
 import { buildTechnicalSvgUri, createSeedActivityLogs, createSeedNodes } from '@/db/seed-data';
 import {
+  appendBypassTag,
   assetClassRegistry,
+  buildStandardProgramFileName,
   configBlockRegistry,
   enrichNodeSummaries,
+  extractFileExtension,
   formatNowWib,
   getNextVersionString,
+  normalizeExtension,
   sanitizeConfigBlocks,
 } from '@/lib/domain/registry';
 import type {
@@ -125,6 +129,9 @@ export async function listAllNodes(): Promise<TreeNodeRecord[]> {
       software: row.software ?? undefined,
       softwareVer: row.softwareVer ?? undefined,
       fileName: row.fileName ?? undefined,
+      allowedExtension:
+        row.allowedExtension ||
+        (row.kind === 'equipment' ? extractFileExtension(row.fileName) || null : null),
       currentVersion: row.currentVersion ?? undefined,
       status: (row.status as 'synced' | 'checked_out') ?? 'synced',
       checkedOutBy: row.checkedOutBy,
@@ -435,6 +442,7 @@ export interface CreateNodeInput {
   software?: string;
   softwareVer?: string;
   fileName?: string;
+  allowedExtension?: string | null;
   configBlocks?: ConfigBlockInstance[];
   engineer?: string;
 }
@@ -488,8 +496,18 @@ export async function createNode(input: CreateNodeInput): Promise<TreeNodeRecord
     const cls = assetClassRegistry.get(classId);
     const brand = (input.brand || '').trim() || cls.defaultBrand;
     const cpuModel = (input.cpuModel || '').trim();
-    const fileName =
-      (input.fileName || '').trim() || `${input.name.trim().replace(/\s+/g, '_')}.prg`;
+    const allExisting = await listAllNodes();
+    const parentNode = input.parentId ? allExisting.find((n) => n.id === input.parentId) : null;
+    const detectedExt =
+      normalizeExtension(input.allowedExtension) ||
+      extractFileExtension(input.fileName) ||
+      null;
+    const fileName = buildStandardProgramFileName({
+      parentName: parentNode?.name,
+      equipmentName: input.name.trim(),
+      version: 'v1.0',
+      extension: detectedExt,
+    });
     const cleanedBlocks = sanitizeConfigBlocks(input.configBlocks || []);
     const nodeId = genId('eq');
 
@@ -505,6 +523,7 @@ export async function createNode(input: CreateNodeInput): Promise<TreeNodeRecord
       software: (input.software || '').trim(),
       softwareVer: (input.softwareVer || '').trim(),
       fileName,
+      allowedExtension: detectedExt,
       currentVersion: 'v1.0',
       status: 'synced',
       checkedOutBy: null,
@@ -558,6 +577,7 @@ export async function createNode(input: CreateNodeInput): Promise<TreeNodeRecord
       software: record.software ?? null,
       softwareVer: record.softwareVer ?? null,
       fileName: record.fileName ?? null,
+      allowedExtension: record.allowedExtension ?? null,
       currentVersion: record.currentVersion ?? null,
       status: record.status ?? 'synced',
       primaryIp: record.ip && record.ip !== '-' ? record.ip : null,
@@ -629,6 +649,7 @@ export interface UpdateNodeInput {
   software?: string;
   softwareVer?: string;
   fileName?: string;
+  allowedExtension?: string | null;
   configBlocks?: ConfigBlockInstance[];
   detail?: NodeDetail;
   engineer?: string;
@@ -647,6 +668,11 @@ export async function updateNode(
   const cleanedBlocks =
     patch.configBlocks !== undefined ? sanitizeConfigBlocks(patch.configBlocks) : existing.configBlocks;
 
+  const nextAllowedExt =
+    patch.allowedExtension !== undefined
+      ? normalizeExtension(patch.allowedExtension) || null
+      : existing.allowedExtension ?? null;
+
   const updated: TreeNodeRecord = enrichNodeSummaries({
     ...existing,
     name: patch.name !== undefined ? patch.name.trim() : existing.name,
@@ -661,6 +687,7 @@ export async function updateNode(
     software: patch.software !== undefined ? patch.software.trim() : existing.software,
     softwareVer: patch.softwareVer !== undefined ? patch.softwareVer.trim() : existing.softwareVer,
     fileName: patch.fileName !== undefined ? patch.fileName.trim() || existing.fileName : existing.fileName,
+    allowedExtension: nextAllowedExt,
     configBlocks: cleanedBlocks,
     detail:
       patch.detail !== undefined
@@ -688,6 +715,7 @@ export async function updateNode(
         software: updated.software ?? null,
         softwareVer: updated.softwareVer ?? null,
         fileName: updated.fileName ?? null,
+        allowedExtension: updated.allowedExtension ?? null,
         primaryIp: updated.ip && updated.ip !== '-' ? updated.ip : null,
         configBlocks: updated.configBlocks,
         detail: updated.detail,
@@ -936,11 +964,20 @@ export async function attachInitialVersionFile(
   const eqNode = all.find((n) => n.id === nodeId && n.kind === 'equipment');
   if (!eqNode) return null;
 
-  const finalFileName = input.fileName.trim() || eqNode.fileName || 'Program.prg';
+  const parentNode = eqNode.parentId ? all.find((n) => n.id === eqNode.parentId) : null;
+  const uploadedExt = extractFileExtension(input.fileName);
+  const resolvedAllowedExt = normalizeExtension(eqNode.allowedExtension) || uploadedExt || null;
+  const finalFileName = buildStandardProgramFileName({
+    parentName: parentNode?.name,
+    equipmentName: eqNode.name,
+    version: eqNode.currentVersion || 'v1.0',
+    extension: uploadedExt || resolvedAllowedExt,
+  });
   const sizeBytes = Math.max(0, Number(input.sizeBytes || 0));
   const targetVer = eqNode.versions?.[0];
 
   eqNode.fileName = finalFileName;
+  eqNode.allowedExtension = resolvedAllowedExt;
   if (targetVer) {
     targetVer.fileName = finalFileName;
     targetVer.sizeBytes = sizeBytes;
@@ -955,6 +992,7 @@ export async function attachInitialVersionFile(
     const storeNode = getDemoStore().nodes.find((n) => n.id === nodeId);
     if (storeNode) {
       storeNode.fileName = finalFileName;
+      storeNode.allowedExtension = resolvedAllowedExt;
       if (storeNode.versions?.[0] && targetVer) {
         Object.assign(storeNode.versions[0], targetVer);
       }
@@ -963,7 +1001,11 @@ export async function attachInitialVersionFile(
     const db = getDb();
     await db
       .update(nodes)
-      .set({ fileName: finalFileName, updatedAt: new Date() })
+      .set({
+        fileName: finalFileName,
+        allowedExtension: resolvedAllowedExt,
+        updatedAt: new Date(),
+      })
       .where(eq(nodes.id, nodeId));
 
     if (targetVer) {
@@ -1001,6 +1043,7 @@ export interface CheckInVersionInput {
   sha256: string | null;
   engineer: string;
   note: string;
+  bypassExtension?: boolean;
 }
 
 export async function checkInEquipmentVersion(
@@ -1011,24 +1054,38 @@ export async function checkInEquipmentVersion(
   const eqNode = all.find((n) => n.id === nodeId && n.kind === 'equipment');
   if (!eqNode) return null;
 
+  const parentNode = eqNode.parentId ? all.find((n) => n.id === eqNode.parentId) : null;
+  const uploadedExt = extractFileExtension(input.fileName);
+  const existingAllowedExt = normalizeExtension(eqNode.allowedExtension);
+  const nextAllowedExt = existingAllowedExt || uploadedExt || null;
+
+  const finalFileName = buildStandardProgramFileName({
+    parentName: parentNode?.name,
+    equipmentName: eqNode.name,
+    version: input.version.trim(),
+    extension: uploadedExt || nextAllowedExt,
+  });
+
+  const finalNote = appendBypassTag(input.note, Boolean(input.bypassExtension));
   const nowStr = formatNowWib();
   const newVer: NodeVersionRecord = {
     id: genId('ver'),
     nodeId,
     version: input.version.trim(),
-    fileName: input.fileName.trim() || eqNode.fileName || 'Program.prg',
+    fileName: finalFileName,
     sizeBytes: input.sizeBytes || 0,
     sizeMB: +(Math.max(0, input.sizeBytes || 0) / (1024 * 1024)).toFixed(2),
     driveFileId: input.driveFileId,
     driveWebViewLink: input.driveWebViewLink,
     sha256: input.sha256,
     engineer: input.engineer,
-    note: input.note.trim(),
+    note: finalNote,
     timestamp: nowStr,
     createdAt: new Date().toISOString(),
   };
 
   eqNode.fileName = newVer.fileName;
+  eqNode.allowedExtension = nextAllowedExt;
   eqNode.currentVersion = newVer.version;
   eqNode.status = 'synced';
   eqNode.checkedOutBy = null;
@@ -1059,6 +1116,7 @@ export async function checkInEquipmentVersion(
       .update(nodes)
       .set({
         fileName: eqNode.fileName,
+        allowedExtension: nextAllowedExt,
         currentVersion: eqNode.currentVersion,
         status: 'synced',
         checkedOutBy: null,

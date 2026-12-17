@@ -71,6 +71,7 @@ export interface TreeNodeRecord {
   software?: string;
   softwareVer?: string;
   fileName?: string;
+  allowedExtension?: string | null;
   currentVersion?: string;
   status?: EquipmentStatus;
   checkedOutBy?: string | null;

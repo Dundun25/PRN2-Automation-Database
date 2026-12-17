@@ -445,3 +445,77 @@ export function isPanelNode(node: TreeNodeRecord | null | undefined): boolean {
     (node.folderType || '').toLowerCase().includes('panel')
   );
 }
+
+/**
+ * Normalizes a file extension to lowercase with a single leading dot (e.g. "GX3" -> ".gx3").
+ */
+export function normalizeExtension(raw?: string | null): string {
+  const cleaned = (raw || '').trim().toLowerCase().replace(/^\.+/, '').replace(/[^a-z0-9_-]/g, '');
+  return cleaned ? `.${cleaned}` : '';
+}
+
+/**
+ * Extracts normalized extension from a filename (e.g. "BACKUP 11 JUNI.gx3" -> ".gx3").
+ */
+export function extractFileExtension(fileName?: string | null): string {
+  const name = (fileName || '').trim();
+  const dotIdx = name.lastIndexOf('.');
+  if (dotIdx <= 0 || dotIdx === name.length - 1) return '';
+  return normalizeExtension(name.slice(dotIdx + 1));
+}
+
+/**
+ * Formats a Date in Asia/Jakarta (WIB) as YYYY-DD-MM (e.g. 2026-17-12).
+ */
+export function formatDateYyyyDdMm(date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const yyyy = parts.find((p) => p.type === 'year')?.value || String(date.getFullYear());
+  const dd = parts.find((p) => p.type === 'day')?.value || String(date.getDate()).padStart(2, '0');
+  const mm = parts.find((p) => p.type === 'month')?.value || String(date.getMonth() + 1).padStart(2, '0');
+  return `${yyyy}-${dd}-${mm}`;
+}
+
+export function sanitizeFilenameSegment(text?: string | null): string {
+  return (text || '')
+    .trim()
+    .replace(/[/\\:*?"<>|\s]+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
+/**
+ * Builds the standardized PRN2 program filename:
+ * [nama_sub_item_panel]_[nama_equipment]_[versi]_[YYYY-DD-MM].[ext]
+ */
+export function buildStandardProgramFileName(params: {
+  parentName?: string | null;
+  equipmentName: string;
+  version?: string | null;
+  extension?: string | null;
+  date?: Date;
+}): string {
+  const panelSeg = sanitizeFilenameSegment(params.parentName);
+  const equipSeg = sanitizeFilenameSegment(params.equipmentName) || 'Equipment';
+  const verSeg = sanitizeFilenameSegment(params.version || 'v1.0') || 'v1.0';
+  const dateSeg = formatDateYyyyDdMm(params.date);
+  const ext = normalizeExtension(params.extension);
+  const base = panelSeg
+    ? `${panelSeg}_${equipSeg}_${verSeg}_${dateSeg}`
+    : `${equipSeg}_${verSeg}_${dateSeg}`;
+  return `${base}${ext}`;
+}
+
+/**
+ * Appends [Bypass] to the end of a check-in note without duplicating it.
+ */
+export function appendBypassTag(note: string, bypass: boolean): string {
+  const trimmed = note.trim();
+  if (!bypass) return trimmed;
+  if (/\[Bypass\]$/i.test(trimmed)) return trimmed;
+  return trimmed ? `${trimmed} [Bypass]` : '[Bypass]';
+}
