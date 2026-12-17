@@ -1,0 +1,2449 @@
+'use client';
+
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  assetClassRegistry,
+  configBlockRegistry,
+  ENGINEERS_LIST,
+  EQUIPMENT_BRAND_OPTIONS,
+  getNextVersionString,
+  isPanelNode,
+  PRESET_FOLDER_TYPES,
+} from '@/lib/domain/registry';
+import type {
+  ActivityCategory,
+  ActivityLogRecord,
+  ConfigBlockInstance,
+  PanelSpec,
+  SystemStatus,
+  TreeNodeRecord,
+} from '@/lib/domain/types';
+import { uploadFileDirectToDrive } from '@/lib/gdrive/browserUpload';
+import { ConfigBlocksDisplay } from './ConfigBlocksDisplay';
+import { ConfigBlocksEditor } from './ConfigBlocksEditor';
+import { EquipIcon, FolderSymbolIcon, WingsLogo } from './Icons';
+
+interface Props {
+  initialNodes: TreeNodeRecord[];
+  initialLogs: ActivityLogRecord[];
+  initialStatus: SystemStatus;
+}
+
+interface ToastItem {
+  id: string;
+  message: string;
+  type: 'info' | 'success' | 'error';
+}
+
+export function PRN2WorkspaceApp({ initialNodes, initialLogs, initialStatus }: Props) {
+  const [nodes, setNodes] = useState<TreeNodeRecord[]>(initialNodes);
+  const [logs, setLogs] = useState<ActivityLogRecord[]>(initialLogs);
+  const [status, setStatus] = useState<SystemStatus>(initialStatus);
+
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(
+    initialNodes.find((n) => n.kind === 'equipment')?.id || null
+  );
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>(() => {
+    const map: Record<string, boolean> = {};
+    for (const n of initialNodes) {
+      if (n.kind === 'folder') map[n.id] = true;
+    }
+    return map;
+  });
+
+  const [activeTab, setActiveTab] = useState<'repo' | 'log'>('repo');
+  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [treeSearch, setTreeSearch] = useState('');
+  const [logFilter, setLogFilter] = useState<'ALL' | ActivityCategory>('ALL');
+  const [logSearch, setLogSearch] = useState('');
+  const [sidebarWidth, setSidebarWidth] = useState(324);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  // Active modals
+  const [folderModal, setFolderModal] = useState<{
+    open: boolean;
+    mode: 'create' | 'edit';
+    targetId: string | null;
+    name: string;
+    parentId: string;
+    folderType: string;
+    symbol: string;
+  } | null>(null);
+
+  const [equipModal, setEquipModal] = useState<{
+    open: boolean;
+    mode: 'create' | 'edit';
+    targetId: string | null;
+    name: string;
+    parentId: string;
+    classId: string;
+    brandSelect: string;
+    customBrand: string;
+    cpuModel: string;
+    software: string;
+    softwareVer: string;
+    fileName: string;
+    configBlocks: ConfigBlockInstance[];
+  } | null>(null);
+
+  const [detailModal, setDetailModal] = useState<{
+    open: boolean;
+    nodeId: string;
+    tab: 'general' | 'specific';
+    image: string;
+    location: string;
+    description: string;
+    customNote: string;
+    panelSpec: PanelSpec;
+    panelBlocks: ConfigBlockInstance[];
+    equipClassId: string;
+    brandSelect: string;
+    customBrand: string;
+    cpuModel: string;
+    software: string;
+    softwareVer: string;
+    fileName: string;
+    equipBlocks: ConfigBlockInstance[];
+  } | null>(null);
+
+  const [moveModal, setMoveModal] = useState<{ nodeId: string; parentId: string } | null>(null);
+  const [deleteModal, setDeleteModal] = useState<{ nodeId: string } | null>(null);
+  const [checkOutModal, setCheckOutModal] = useState<{
+    nodeId: string;
+    engineer: string;
+    note: string;
+  } | null>(null);
+  const [checkInModal, setCheckInModal] = useState<{
+    nodeId: string;
+    version: string;
+    engineer: string;
+    note: string;
+    file: File | null;
+    uploadPct: number;
+    uploading: boolean;
+  } | null>(null);
+  const [restoreModal, setRestoreModal] = useState<{
+    nodeId: string;
+    version: string;
+    reason: string;
+  } | null>(null);
+  const [lightboxImg, setLightboxImg] = useState<{ src: string; caption: string } | null>(null);
+
+  const resizerDragging = useRef(false);
+
+  const addToast = (message: string, type: ToastItem['type'] = 'info') => {
+    const id = `${Date.now()}-${Math.random()}`;
+    setToasts((prev) => [...prev, { id, message, type }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3400);
+  };
+
+  const refreshData = async () => {
+    const res = await fetch('/api/bootstrap', { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    setNodes(data.nodes || []);
+    setLogs(data.logs || []);
+    if (data.status) setStatus(data.status);
+  };
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+  }, [theme]);
+
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => {
+      if (!resizerDragging.current) return;
+      setSidebarWidth(Math.min(500, Math.max(240, e.clientX)));
+    };
+    const onUp = () => {
+      resizerDragging.current = false;
+      document.body.style.userSelect = '';
+      document.body.style.cursor = '';
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, []);
+
+  const nodeMap = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+  const selectedNode = selectedNodeId ? nodeMap.get(selectedNodeId) || null : null;
+
+  const getChildren = (parentId: string | null) =>
+    nodes
+      .filter((n) => n.parentId === parentId)
+      .sort((a, b) => {
+        if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
+        return a.name.localeCompare(b.name);
+      });
+
+  const getAncestors = (nodeId: string | null): TreeNodeRecord[] => {
+    const chain: TreeNodeRecord[] = [];
+    let cur = nodeId ? nodeMap.get(nodeId) : undefined;
+    while (cur) {
+      chain.unshift(cur);
+      cur = cur.parentId ? nodeMap.get(cur.parentId) : undefined;
+    }
+    return chain;
+  };
+
+  const getDescendantIds = (rootId: string): string[] => {
+    const res: string[] = [];
+    const stack = [rootId];
+    while (stack.length) {
+      const id = stack.pop()!;
+      for (const child of nodes.filter((n) => n.parentId === id)) {
+        res.push(child.id);
+        stack.push(child.id);
+      }
+    }
+    return res;
+  };
+
+  const countEquipRecursive = (folderId: string) =>
+    getDescendantIds(folderId).filter((id) => nodeMap.get(id)?.kind === 'equipment').length;
+
+  const visibleSearchSet = useMemo(() => {
+    const q = treeSearch.trim().toLowerCase();
+    if (!q) return null;
+    const set = new Set<string>();
+    for (const n of nodes) {
+      const blockText = (n.configBlocks || [])
+        .map((b) => `${b.title || ''} ${Object.values(b.values || {}).join(' ')}`)
+        .join(' ');
+      const hay = [
+        n.name,
+        n.folderType,
+        n.equipType,
+        n.brand,
+        n.model,
+        n.cpuModel,
+        n.software,
+        n.ip,
+        n.fileName,
+        n.panelSpec?.panelCode,
+        blockText,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      if (hay.includes(q)) {
+        set.add(n.id);
+        getAncestors(n.id).forEach((a) => set.add(a.id));
+      }
+    }
+    return set;
+  }, [nodes, treeSearch]);
+
+  const folderOptions = useMemo(() => {
+    const out: Array<{ id: string; label: string }> = [];
+    const walk = (pid: string | null, depth: number) => {
+      for (const k of getChildren(pid).filter((n) => n.kind === 'folder')) {
+        out.push({
+          id: k.id,
+          label: `${'\u00A0\u00A0'.repeat(depth * 2)}${depth > 0 ? '└ ' : ''}${k.name} [${k.folderType || 'Item'}]`,
+        });
+        walk(k.id, depth + 1);
+      }
+    };
+    walk(null, 0);
+    return out;
+  }, [nodes]);
+
+  // ================= MODAL OPENERS =================
+  const openCreateFolder = (presetParentId?: string | null) => {
+    const fallbackParent =
+      presetParentId !== undefined
+        ? presetParentId || ''
+        : selectedNode
+          ? selectedNode.kind === 'folder'
+            ? selectedNode.id
+            : selectedNode.parentId || ''
+          : '';
+    setFolderModal({
+      open: true,
+      mode: 'create',
+      targetId: null,
+      name: '',
+      parentId: fallbackParent,
+      folderType: 'Panel',
+      symbol: 'panel',
+    });
+  };
+
+  const openEditFolder = (node: TreeNodeRecord) => {
+    setFolderModal({
+      open: true,
+      mode: 'edit',
+      targetId: node.id,
+      name: node.name,
+      parentId: node.parentId || '',
+      folderType: node.folderType || 'Item',
+      symbol: node.symbol || 'folder',
+    });
+  };
+
+  const openCreateEquipment = (presetParentId?: string | null) => {
+    const fallbackParent =
+      presetParentId !== undefined
+        ? presetParentId || ''
+        : selectedNode
+          ? selectedNode.kind === 'folder'
+            ? selectedNode.id
+            : selectedNode.parentId || ''
+          : nodes.find((n) => n.kind === 'folder')?.id || '';
+    const cls = assetClassRegistry.get('PLC');
+    setEquipModal({
+      open: true,
+      mode: 'create',
+      targetId: null,
+      name: '',
+      parentId: fallbackParent,
+      classId: cls.id,
+      brandSelect: cls.defaultBrand,
+      customBrand: '',
+      cpuModel: '',
+      software: '',
+      softwareVer: '',
+      fileName: '',
+      configBlocks: cls.createDefaultConfigBlocks(configBlockRegistry),
+    });
+  };
+
+  const openEditEquipment = (node: TreeNodeRecord) => {
+    const rawBrand = node.brand || 'Mitsubishi';
+    const isKnown = (EQUIPMENT_BRAND_OPTIONS as readonly string[]).includes(rawBrand);
+    setEquipModal({
+      open: true,
+      mode: 'edit',
+      targetId: node.id,
+      name: node.name,
+      parentId: node.parentId || '',
+      classId: node.classId || node.equipType || 'PLC',
+      brandSelect: isKnown ? rawBrand : '__OTHER__',
+      customBrand: isKnown ? '' : rawBrand,
+      cpuModel: node.cpuModel || '',
+      software: node.software || '',
+      softwareVer: node.softwareVer || '',
+      fileName: node.fileName || '',
+      configBlocks: (node.configBlocks || []).map((b) => ({
+        ...b,
+        values: { ...(b.values || {}) },
+      })),
+    });
+  };
+
+  const openDetail = (node: TreeNodeRecord, initialTab: 'general' | 'specific' = 'general') => {
+    const rawBrand = node.brand || 'Mitsubishi';
+    const isKnown = (EQUIPMENT_BRAND_OPTIONS as readonly string[]).includes(rawBrand);
+    setDetailModal({
+      open: true,
+      nodeId: node.id,
+      tab: isPanelNode(node) || node.kind === 'equipment' ? initialTab : 'general',
+      image: node.detail?.image || '',
+      location: node.detail?.location || '',
+      description: node.detail?.description || '',
+      customNote: node.detail?.customNote || '',
+      panelSpec: { ...(node.panelSpec || {}) },
+      panelBlocks: (node.configBlocks || []).map((b) => ({ ...b, values: { ...(b.values || {}) } })),
+      equipClassId: node.classId || node.equipType || 'PLC',
+      brandSelect: isKnown ? rawBrand : '__OTHER__',
+      customBrand: isKnown ? '' : rawBrand,
+      cpuModel: node.cpuModel || '',
+      software: node.software || '',
+      softwareVer: node.softwareVer || '',
+      fileName: node.fileName || '',
+      equipBlocks: (node.configBlocks || []).map((b) => ({ ...b, values: { ...(b.values || {}) } })),
+    });
+  };
+
+  // ================= API SUBMIT HANDLERS =================
+  const handleFolderSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!folderModal || !folderModal.name.trim()) return;
+    setBusy(true);
+    try {
+      const payload = {
+        kind: 'folder' as const,
+        name: folderModal.name.trim(),
+        parentId: folderModal.parentId || null,
+        folderType: folderModal.folderType.trim() || 'Item',
+        symbol: folderModal.symbol,
+      };
+      const res =
+        folderModal.mode === 'edit' && folderModal.targetId
+          ? await fetch(`/api/nodes/${folderModal.targetId}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            })
+          : await fetch('/api/nodes', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            });
+      if (!res.ok) throw new Error('Gagal menyimpan item.');
+      const data = await res.json();
+      await refreshData();
+      if (data.node?.id) {
+        setSelectedNodeId(data.node.id);
+        setExpandedIds((prev) => ({ ...prev, [data.node.id]: true, ...(payload.parentId ? { [payload.parentId]: true } : {}) }));
+      }
+      setFolderModal(null);
+      addToast(`Item "${payload.name}" berhasil disimpan.`, 'success');
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Terjadi kesalahan.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleEquipSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!equipModal || !equipModal.name.trim()) return;
+    setBusy(true);
+    try {
+      const resolvedBrand =
+        equipModal.brandSelect === '__OTHER__'
+          ? equipModal.customBrand.trim() || 'Lainnya'
+          : equipModal.brandSelect;
+      const payload = {
+        kind: 'equipment' as const,
+        name: equipModal.name.trim(),
+        parentId: equipModal.parentId || null,
+        classId: equipModal.classId,
+        brand: resolvedBrand,
+        cpuModel: equipModal.cpuModel.trim(),
+        software: equipModal.software.trim(),
+        softwareVer: equipModal.softwareVer.trim(),
+        fileName: equipModal.fileName.trim(),
+        configBlocks: equipModal.configBlocks,
+      };
+      const res =
+        equipModal.mode === 'edit' && equipModal.targetId
+          ? await fetch(`/api/nodes/${equipModal.targetId}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            })
+          : await fetch('/api/nodes', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            });
+      if (!res.ok) throw new Error('Gagal menyimpan equipment.');
+      const data = await res.json();
+      await refreshData();
+      if (data.node?.id) {
+        setSelectedNodeId(data.node.id);
+        if (payload.parentId) setExpandedIds((prev) => ({ ...prev, [payload.parentId!]: true }));
+      }
+      setEquipModal(null);
+      addToast(`Equipment "${payload.name}" berhasil disimpan.`, 'success');
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Terjadi kesalahan.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDetailSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detailModal) return;
+    const node = nodeMap.get(detailModal.nodeId);
+    if (!node) return;
+    setBusy(true);
+    try {
+      const body: Record<string, unknown> = {
+        detail: {
+          image: detailModal.image,
+          location: detailModal.location.trim(),
+          description: detailModal.description.trim(),
+          customNote: detailModal.customNote.trim(),
+        },
+      };
+      if (isPanelNode(node)) {
+        body.panelSpec = detailModal.panelSpec;
+        body.configBlocks = detailModal.panelBlocks;
+      }
+      if (node.kind === 'equipment') {
+        body.classId = detailModal.equipClassId;
+        body.brand =
+          detailModal.brandSelect === '__OTHER__'
+            ? detailModal.customBrand.trim() || 'Lainnya'
+            : detailModal.brandSelect;
+        body.cpuModel = detailModal.cpuModel.trim();
+        body.software = detailModal.software.trim();
+        body.softwareVer = detailModal.softwareVer.trim();
+        body.fileName = detailModal.fileName.trim() || node.fileName;
+        body.configBlocks = detailModal.equipBlocks;
+      }
+
+      const res = await fetch(`/api/nodes/${node.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error('Gagal menyimpan detail.');
+      await refreshData();
+      setDetailModal(null);
+      addToast(`Detail "${node.name}" berhasil disimpan.`, 'success');
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Terjadi kesalahan.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleMoveSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!moveModal) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/nodes/${moveModal.nodeId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ parentId: moveModal.parentId || null }),
+      });
+      if (!res.ok) throw new Error('Gagal memindahkan lokasi.');
+      await refreshData();
+      setMoveModal(null);
+      addToast('Lokasi berhasil dipindahkan.', 'success');
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Terjadi kesalahan.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!deleteModal) return;
+    setBusy(true);
+    try {
+      const target = nodeMap.get(deleteModal.nodeId);
+      const res = await fetch(`/api/nodes/${deleteModal.nodeId}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Gagal menghapus item.');
+      await refreshData();
+      if (selectedNodeId === deleteModal.nodeId) {
+        setSelectedNodeId(target?.parentId || null);
+      }
+      setDeleteModal(null);
+      addToast(`"${target?.name || 'Item'}" berhasil dihapus.`, 'info');
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Terjadi kesalahan.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCheckOutSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!checkOutModal) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/nodes/${checkOutModal.nodeId}/checkout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ engineer: checkOutModal.engineer, note: checkOutModal.note }),
+      });
+      if (!res.ok) throw new Error('Check-Out gagal.');
+      await refreshData();
+      setCheckOutModal(null);
+      addToast('Equipment berhasil di-Check-Out.', 'success');
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Terjadi kesalahan.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCancelCheckOut = async (nodeId: string) => {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/nodes/${nodeId}/checkout`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Gagal membatalkan Check-Out.');
+      await refreshData();
+      addToast('Lock Check-Out dibatalkan.', 'info');
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Terjadi kesalahan.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCheckInSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!checkInModal) return;
+    const eq = nodeMap.get(checkInModal.nodeId);
+    if (!eq) return;
+
+    setCheckInModal((prev) => (prev ? { ...prev, uploading: true, uploadPct: 5 } : null));
+    try {
+      let driveFileId: string | null = null;
+      let driveWebViewLink: string | null = null;
+      let sizeBytes = 0;
+      let finalFileName = eq.fileName || 'Program.prg';
+
+      if (checkInModal.file) {
+        finalFileName = checkInModal.file.name;
+        const uploadRes = await uploadFileDirectToDrive({
+          nodeId: eq.id,
+          file: checkInModal.file,
+          version: checkInModal.version,
+          onProgress: (pct) => {
+            setCheckInModal((prev) => (prev ? { ...prev, uploadPct: Math.round(pct) } : null));
+          },
+        });
+        driveFileId = uploadRes.driveFileId;
+        driveWebViewLink = uploadRes.driveWebViewLink;
+        sizeBytes = uploadRes.sizeBytes;
+      }
+
+      const res = await fetch(`/api/nodes/${eq.id}/checkin`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          version: checkInModal.version,
+          fileName: finalFileName,
+          sizeBytes,
+          driveFileId,
+          driveWebViewLink,
+          engineer: checkInModal.engineer,
+          note: checkInModal.note,
+        }),
+      });
+      if (!res.ok) throw new Error('Check-In gagal.');
+      await refreshData();
+      setCheckInModal(null);
+      addToast(`${eq.name} berhasil Check-In ke ${checkInModal.version}.`, 'success');
+    } catch (err) {
+      setCheckInModal((prev) => (prev ? { ...prev, uploading: false } : null));
+      addToast(err instanceof Error ? err.message : 'Check-In gagal.', 'error');
+    }
+  };
+
+  const handleRestoreSubmit = async () => {
+    if (!restoreModal) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/nodes/${restoreModal.nodeId}/restore`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targetVersion: restoreModal.version,
+          reason: restoreModal.reason,
+        }),
+      });
+      if (!res.ok) throw new Error('Restore gagal.');
+      await refreshData();
+      setRestoreModal(null);
+      addToast(`Berhasil restore dari versi ${restoreModal.version}.`, 'success');
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Restore gagal.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const triggerDownload = (versionId: string) => {
+    window.location.href = `/api/versions/${encodeURIComponent(versionId)}/download`;
+    setTimeout(() => refreshData(), 800);
+  };
+
+  // ================= TREE BRANCH RENDERER =================
+  const renderTreeBranch = (parentId: string | null) => {
+    const kids = getChildren(parentId).filter(
+      (n) => !visibleSearchSet || visibleSearchSet.has(n.id)
+    );
+    return kids.map((node) => {
+      const isActive = selectedNodeId === node.id;
+      if (node.kind === 'folder') {
+        const subKids = getChildren(node.id);
+        const isExpanded = treeSearch.trim() ? true : Boolean(expandedIds[node.id]);
+        return (
+          <div key={node.id}>
+            <div
+              onClick={() => {
+                setSelectedNodeId(node.id);
+                setActiveTab('repo');
+                setMobileDrawerOpen(false);
+              }}
+              className={`tree-node-row ${isActive ? 'active' : ''}`}
+            >
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setExpandedIds((prev) => ({ ...prev, [node.id]: !prev[node.id] }));
+                  }}
+                  className="w-4 h-4 flex items-center justify-center opacity-75 hover:opacity-100 bg-transparent border-none text-inherit cursor-pointer flex-shrink-0"
+                >
+                  {subKids.length > 0 ? (
+                    <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                      {isExpanded ? <polyline points="6 9 12 15 18 9" /> : <polyline points="9 18 15 12 9 6" />}
+                    </svg>
+                  ) : (
+                    <span className="w-1.5 h-1.5 rounded-full bg-white/25 inline-block" />
+                  )}
+                </button>
+                <FolderSymbolIcon symbol={node.symbol} />
+                <span className="text-[12.5px] font-medium truncate">{node.name}</span>
+              </div>
+              <span className="tree-type-pill">{node.folderType || 'Item'}</span>
+            </div>
+            {isExpanded && subKids.length > 0 && (
+              <div className="tree-children-group">{renderTreeBranch(node.id)}</div>
+            )}
+          </div>
+        );
+      }
+
+      const isLocked = node.status === 'checked_out';
+      return (
+        <div
+          key={node.id}
+          onClick={() => {
+            setSelectedNodeId(node.id);
+            setActiveTab('repo');
+            setMobileDrawerOpen(false);
+          }}
+          className={`tree-node-row ${isActive ? 'active' : ''}`}
+        >
+          <div className="flex items-center gap-1.5 min-w-0 flex-1 pl-1">
+            <span className={`status-dot ${isLocked ? 'dot-locked' : 'dot-synced'}`} />
+            <EquipIcon type={node.equipType} />
+            <span className="text-[12.5px] font-mono truncate">{node.name}</span>
+          </div>
+          <span className="font-mono text-[10.5px] opacity-80">{node.currentVersion}</span>
+        </div>
+      );
+    });
+  };
+
+  // ================= FILTERED LOGS =================
+  const filteredLogs = useMemo(() => {
+    const q = logSearch.trim().toLowerCase();
+    return logs.filter((l) => {
+      if (logFilter !== 'ALL' && l.category !== logFilter) return false;
+      if (!q) return true;
+      return [l.timestamp, l.action, l.target, l.detail, l.engineer]
+        .join(' ')
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [logs, logFilter, logSearch]);
+
+  const allEquips = useMemo(() => nodes.filter((n) => n.kind === 'equipment'), [nodes]);
+  const allFolders = useMemo(() => nodes.filter((n) => n.kind === 'folder'), [nodes]);
+
+  return (
+    <div className="h-screen flex flex-col overflow-hidden" onClick={() => setHeaderMenuOpen(false)}>
+      {/* 3px Crimson Accent Bar */}
+      <div style={{ backgroundColor: 'var(--crimson)' }} className="h-[3px] w-full flex-shrink-0" />
+
+      {/* TOP HEADER */}
+      <header
+        style={{ backgroundColor: 'var(--bg-topbar)', borderBottom: '1px solid var(--border-hairline)' }}
+        className="h-[58px] px-4 lg:px-6 flex items-center justify-between gap-4 flex-shrink-0 z-30"
+      >
+        <div className="flex items-center gap-5 min-w-0">
+          <button
+            type="button"
+            onClick={() => setMobileDrawerOpen((v) => !v)}
+            className="lg:hidden btn-outline !h-8 !w-8 !p-0"
+          >
+            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <line x1="3" y1="6" x2="21" y2="6" />
+              <line x1="3" y1="12" x2="21" y2="12" />
+              <line x1="3" y1="18" x2="21" y2="18" />
+            </svg>
+          </button>
+
+          <div
+            onClick={() => {
+              setSelectedNodeId(null);
+              setActiveTab('repo');
+            }}
+            className="flex items-center gap-3 cursor-pointer select-none"
+          >
+            <WingsLogo />
+            <div className="leading-tight">
+              <div className="font-bold text-[15px] tracking-tight">PRN2 Automation Database</div>
+              <div className="text-[11px] font-medium tracking-wide hidden sm:block" style={{ color: 'var(--text-muted)' }}>
+                PT PRAKARSA ALAM SEGAR
+              </div>
+            </div>
+          </div>
+
+          <nav className="hidden md:flex items-center gap-1 ml-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab('repo')}
+              className={`top-tab ${activeTab === 'repo' ? 'active' : ''}`}
+            >
+              <span>Component Repository</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('log')}
+              className={`top-tab ${activeTab === 'log' ? 'active' : ''}`}
+            >
+              <span>Activity Log</span>
+              <span
+                style={{
+                  backgroundColor: 'var(--bg-subtle)',
+                  color: 'var(--text-muted)',
+                  border: '1px solid var(--border-hairline)',
+                }}
+                className="font-mono text-[11px] px-1.5 rounded-[2px]"
+              >
+                {logs.length}
+              </span>
+            </button>
+          </nav>
+        </div>
+
+        <div className="flex items-center gap-2.5 flex-shrink-0">
+          {/* Compact Storage/DB Status Pill */}
+          <span
+            className="hidden xl:inline-flex items-center gap-1.5 px-2 py-1 rounded-[2px] font-mono text-[11px]"
+            style={{
+              backgroundColor: 'var(--bg-subtle)',
+              border: '1px solid var(--border-hairline)',
+              color: 'var(--text-muted)',
+            }}
+            title={`DB: ${status.databaseConnected ? 'Neon Postgres' : 'Local Demo'} • Drive: ${status.driveConnected ? 'Connected' : 'Not Configured'}`}
+          >
+            <span className={`status-dot ${status.databaseConnected ? 'dot-synced' : 'dot-info'}`} />
+            <span>{status.databaseConnected ? 'Neon DB' : 'Demo DB'}</span>
+            <span>•</span>
+            <span>{status.driveConnected ? 'Drive OK' : 'Drive Local'}</span>
+          </span>
+
+          <button
+            type="button"
+            onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+            className="btn-outline !h-8 !px-2.5 text-xs"
+          >
+            {theme === 'light' ? 'Light' : 'Dark'}
+          </button>
+
+          <div
+            className="hidden sm:flex items-center gap-2 pl-2.5 border-l"
+            style={{ borderColor: 'var(--border-hairline)' }}
+          >
+            <div
+              style={{ border: '1.5px solid var(--crimson)', color: 'var(--crimson)' }}
+              className="w-7 h-7 rounded-full flex items-center justify-center font-bold text-[11px]"
+            >
+              SH
+            </div>
+            <div className="leading-tight text-xs">
+              <div className="font-semibold">Syahdan Hanif</div>
+              <div style={{ color: 'var(--text-muted)' }} className="text-[10.5px]">
+                Automation Eng • Shift 1
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* MAIN CONTENT */}
+      <main className="flex-1 flex overflow-hidden relative">
+        {activeTab === 'repo' ? (
+          <div className="flex-1 flex overflow-hidden relative">
+            {mobileDrawerOpen && (
+              <div
+                onClick={() => setMobileDrawerOpen(false)}
+                className="fixed inset-0 bg-black/45 z-30 lg:hidden"
+              />
+            )}
+
+            {/* PLANT EXPLORER SIDEBAR */}
+            <aside
+              style={{ width: `${sidebarWidth}px` }}
+              className={`navy-explorer fixed lg:static inset-y-0 left-0 z-40 flex flex-col flex-shrink-0 transform transition-transform duration-200 ${
+                mobileDrawerOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+              }`}
+            >
+              <div
+                style={{ backgroundColor: 'var(--navy-header)', borderBottom: '1px solid var(--navy-border)' }}
+                className="px-3.5 py-3 space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-white/85">
+                    Plant Explorer
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openCreateFolder()}
+                      className="navy-toolbar-btn"
+                    >
+                      + Item
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openCreateEquipment()}
+                      className="navy-toolbar-btn crimson"
+                    >
+                      + PLC/HMI
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const anyCollapsed = allFolders.some((f) => !expandedIds[f.id]);
+                        const next: Record<string, boolean> = {};
+                        allFolders.forEach((f) => {
+                          next[f.id] = anyCollapsed;
+                        });
+                        setExpandedIds(next);
+                      }}
+                      className="navy-toolbar-btn !px-1.5"
+                      title="Expand / Collapse"
+                    >
+                      <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                        <polyline points="7 15 12 20 17 15" />
+                        <polyline points="7 9 12 4 17 9" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={treeSearch}
+                    onChange={(e) => setTreeSearch(e.target.value)}
+                    placeholder="Cari Area, Panel, PLC, IP..."
+                    style={{
+                      backgroundColor: 'rgba(255,255,255,0.09)',
+                      border: '1px solid rgba(255,255,255,0.18)',
+                    }}
+                    className="w-full h-8 px-3 pr-7 rounded-[3px] text-[12.5px] text-white placeholder-white/50 focus:outline-none focus:border-white/50"
+                  />
+                  {treeSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setTreeSearch('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-white/70 hover:text-white text-xs bg-transparent border-none cursor-pointer"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-2.5 space-y-0.5">
+                <div
+                  onClick={() => {
+                    setSelectedNodeId(null);
+                    setMobileDrawerOpen(false);
+                  }}
+                  className={`tree-node-row ${selectedNodeId === null ? 'active' : ''} mb-1`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <FolderSymbolIcon symbol="area" />
+                    <span className="text-[12.5px] font-semibold truncate">PRN2 Plant Root</span>
+                  </div>
+                  <span className="font-mono text-[10.5px] opacity-75">{allEquips.length} eq</span>
+                </div>
+                {renderTreeBranch(null)}
+              </div>
+            </aside>
+
+            {/* RESIZER */}
+            <div
+              onMouseDown={(e) => {
+                resizerDragging.current = true;
+                document.body.style.userSelect = 'none';
+                document.body.style.cursor = 'col-resize';
+                e.preventDefault();
+              }}
+              className="sidebar-resizer hidden lg:block"
+            />
+
+            {/* RIGHT WORKSPACE */}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-7">
+              <div className="max-w-[1220px] mx-auto space-y-5">
+                {/* BREADCRUMB */}
+                {selectedNode && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+                    <button type="button" onClick={() => setSelectedNodeId(null)} className="ra-link text-xs">
+                      PRN2 Plant Root
+                    </button>
+                    {getAncestors(selectedNode.id).map((anc, idx, arr) => (
+                      <React.Fragment key={anc.id}>
+                        <span className="opacity-45">/</span>
+                        {idx === arr.length - 1 ? (
+                          <span className="font-semibold">{anc.name}</span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedNodeId(anc.id)}
+                            className="ra-link text-xs"
+                          >
+                            {anc.name}
+                          </button>
+                        )}
+                      </React.Fragment>
+                    ))}
+                  </div>
+                )}
+
+                {/* VIEW A: ROOT OVERVIEW */}
+                {!selectedNode && (
+                  <>
+                    <section className="ra-card p-5 lg:px-6 lg:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div>
+                        <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                          PT Prakarsa Alam Segar • PRN2
+                        </div>
+                        <h1 className="text-[19px] font-semibold tracking-tight mt-0.5">Automation Repository</h1>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button type="button" onClick={() => openCreateFolder(null)} className="btn-outline">
+                          + Area / Item
+                        </button>
+                        <button type="button" onClick={() => openCreateEquipment()} className="btn-crimson">
+                          + PLC / HMI
+                        </button>
+                      </div>
+                    </section>
+
+                    <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                      <div className="ra-card px-4 py-3.5">
+                        <div className="text-[11.5px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                          Area / Line / Panel
+                        </div>
+                        <div className="text-[22px] font-bold font-mono mt-0.5">{allFolders.length}</div>
+                      </div>
+                      <div className="ra-card px-4 py-3.5">
+                        <div className="text-[11.5px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                          Equipment
+                        </div>
+                        <div className="text-[22px] font-bold font-mono mt-0.5" style={{ color: 'var(--steel-blue)' }}>
+                          {allEquips.length}
+                        </div>
+                      </div>
+                      <div className="ra-card px-4 py-3.5">
+                        <div className="text-[11.5px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                          Check-Out
+                        </div>
+                        <div
+                          className="text-[22px] font-bold font-mono mt-0.5"
+                          style={{
+                            color: allEquips.some((e) => e.status === 'checked_out')
+                              ? 'var(--crimson)'
+                              : 'var(--dot-green)',
+                          }}
+                        >
+                          {allEquips.filter((e) => e.status === 'checked_out').length}
+                        </div>
+                      </div>
+                      <div className="ra-card px-4 py-3.5">
+                        <div className="text-[11.5px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                          Arsip Versi
+                        </div>
+                        <div className="text-[22px] font-bold font-mono mt-0.5">
+                          {allEquips.reduce((s, e) => s + (e.versions?.length || 0), 0)}
+                        </div>
+                      </div>
+                    </section>
+
+                    <section className="ra-card overflow-hidden">
+                      <div className="px-5 py-3 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-hairline)' }}>
+                        <span className="text-[13.5px] font-semibold">Daftar Equipment</span>
+                        <span className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
+                          {allEquips.length} Unit
+                        </span>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full border-collapse text-left">
+                          <thead>
+                            <tr className="border-b text-[11px] font-semibold uppercase tracking-wider" style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}>
+                              <th className="py-2.5 px-5">Equipment</th>
+                              <th className="py-2.5 px-4">Merk &amp; Model</th>
+                              <th className="py-2.5 px-4">IP / Konfigurasi</th>
+                              <th className="py-2.5 px-4">Versi</th>
+                              <th className="py-2.5 px-4">Status</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {allEquips.map((eq) => (
+                              <tr
+                                key={eq.id}
+                                onClick={() => setSelectedNodeId(eq.id)}
+                                className="border-b cursor-pointer hover:bg-[var(--bg-row-hover)]"
+                                style={{ borderColor: 'var(--border-hairline)' }}
+                              >
+                                <td className="py-3 px-5">
+                                  <div className="flex items-center gap-2.5">
+                                    <span style={{ color: 'var(--steel-blue)' }}>
+                                      <EquipIcon type={eq.equipType} />
+                                    </span>
+                                    <div>
+                                      <div className="font-mono text-[13px] font-semibold">{eq.name}</div>
+                                      <div className="text-[11.5px] font-mono" style={{ color: 'var(--text-muted)' }}>
+                                        {eq.fileName}
+                                      </div>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="py-3 px-4">
+                                  <div className="text-[13px] font-medium">{eq.model}</div>
+                                  <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
+                                    {eq.firmware}
+                                  </div>
+                                </td>
+                                <td className="py-3 px-4">
+                                  <div className="font-mono text-[12.5px]">{eq.ip}</div>
+                                  <div className="text-[11.5px] truncate max-w-[220px]" style={{ color: 'var(--text-muted)' }}>
+                                    {eq.commSlot}
+                                  </div>
+                                </td>
+                                <td className="py-3 px-4 font-mono text-[13px] font-semibold">{eq.currentVersion}</td>
+                                <td className="py-3 px-4">
+                                  <span className="inline-flex items-center gap-1.5 text-xs font-medium">
+                                    <span className={`status-dot ${eq.status === 'checked_out' ? 'dot-locked' : 'dot-synced'}`} />
+                                    <span>{eq.status === 'checked_out' ? 'Checked-Out' : 'Synced'}</span>
+                                  </span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </section>
+                  </>
+                )}
+
+                {/* VIEW B: FOLDER / PANEL */}
+                {selectedNode && selectedNode.kind === 'folder' && (
+                  <>
+                    <section className="ra-card p-5 lg:px-6 lg:py-5 space-y-4">
+                      <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+                        <div className="flex items-start gap-3.5 min-w-0">
+                          <div
+                            style={{
+                              backgroundColor: 'var(--steel-blue-soft)',
+                              color: 'var(--steel-blue)',
+                              border: '1px solid var(--border-hairline)',
+                            }}
+                            className="w-10 h-10 rounded-[3px] flex items-center justify-center flex-shrink-0"
+                          >
+                            <FolderSymbolIcon symbol={selectedNode.symbol} />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h1 className="text-[19px] font-semibold tracking-tight">{selectedNode.name}</h1>
+                              <span className="proto-port-tag">{selectedNode.folderType || 'Item'}</span>
+                            </div>
+                            {selectedNode.detail?.location && (
+                              <div className="text-[12px] mt-1" style={{ color: 'var(--text-muted)' }}>
+                                {selectedNode.detail.location}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openDetail(selectedNode, 'general')}
+                            className="btn-outline"
+                          >
+                            Detail{isPanelNode(selectedNode) ? ' & Spec' : ''}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openCreateFolder(selectedNode.id)}
+                            className="btn-outline"
+                          >
+                            + Sub-Item
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openCreateEquipment(selectedNode.id)}
+                            className="btn-crimson"
+                          >
+                            + PLC / HMI
+                          </button>
+                          <div className="relative" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={() => setHeaderMenuOpen((v) => !v)}
+                              className="btn-outline !w-8 !px-0"
+                            >
+                              ⋮
+                            </button>
+                            {headerMenuOpen && (
+                              <div className="header-dropdown">
+                                <button
+                                  type="button"
+                                  className="ctx-item"
+                                  onClick={() => {
+                                    setHeaderMenuOpen(false);
+                                    openEditFolder(selectedNode);
+                                  }}
+                                >
+                                  <span>Edit Item</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ctx-item"
+                                  onClick={() => {
+                                    setHeaderMenuOpen(false);
+                                    setMoveModal({ nodeId: selectedNode.id, parentId: selectedNode.parentId || '' });
+                                  }}
+                                >
+                                  <span>Pindahkan</span>
+                                </button>
+                                <div className="my-1 border-t" style={{ borderColor: 'var(--border-hairline)' }} />
+                                <button
+                                  type="button"
+                                  className="ctx-item danger"
+                                  onClick={() => {
+                                    setHeaderMenuOpen(false);
+                                    setDeleteModal({ nodeId: selectedNode.id });
+                                  }}
+                                >
+                                  <span>Hapus</span>
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {selectedNode.detail?.description && (
+                        <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                          {selectedNode.detail.description}
+                        </p>
+                      )}
+
+                      {isPanelNode(selectedNode) && selectedNode.panelSpec && (
+                        <div
+                          className="pt-3 border-t grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"
+                          style={{ borderColor: 'var(--border-hairline)' }}
+                        >
+                          <div>
+                            <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>Enclosure</div>
+                            <div className="text-[12.5px] font-medium mt-0.5">{selectedNode.panelSpec.enclosureSpec || '-'}</div>
+                          </div>
+                          <div>
+                            <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>Incoming Breaker</div>
+                            <div className="text-[12.5px] font-mono font-medium mt-0.5">{selectedNode.panelSpec.incomingBreaker || '-'}</div>
+                          </div>
+                          <div>
+                            <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>Control Voltage &amp; UPS</div>
+                            <div className="text-[12.5px] font-medium mt-0.5">{selectedNode.panelSpec.controlVoltage || '-'}</div>
+                          </div>
+                          <div>
+                            <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>Network Switch OT</div>
+                            <div className="text-[12.5px] font-mono font-medium mt-0.5">{selectedNode.panelSpec.networkSwitch || '-'}</div>
+                          </div>
+                        </div>
+                      )}
+                    </section>
+
+                    {isPanelNode(selectedNode) && selectedNode.configBlocks.length > 0 && (
+                      <section className="ra-card overflow-hidden">
+                        <div className="px-5 py-3 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-hairline)' }}>
+                          <span className="text-[13.5px] font-semibold">Konfigurasi Panel</span>
+                          <button
+                            type="button"
+                            onClick={() => openDetail(selectedNode, 'specific')}
+                            className="ra-link text-[12px]"
+                          >
+                            Edit
+                          </button>
+                        </div>
+                        <ConfigBlocksDisplay blocks={selectedNode.configBlocks} />
+                      </section>
+                    )}
+
+                    {/* Sub-folders */}
+                    {getChildren(selectedNode.id).filter((k) => k.kind === 'folder').length > 0 && (
+                      <section className="ra-card overflow-hidden">
+                        <div className="px-5 py-3 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-hairline)' }}>
+                          <span className="text-[13.5px] font-semibold">Sub-Lokasi / Panel</span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 p-4">
+                          {getChildren(selectedNode.id)
+                            .filter((k) => k.kind === 'folder')
+                            .map((sf) => (
+                              <div
+                                key={sf.id}
+                                onClick={() => setSelectedNodeId(sf.id)}
+                                className="ra-card p-3.5 cursor-pointer hover:border-[var(--steel-blue)] space-y-1.5"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="inline-flex items-center gap-2 font-semibold text-[13px] truncate">
+                                    <span style={{ color: 'var(--steel-blue)' }}>
+                                      <FolderSymbolIcon symbol={sf.symbol} />
+                                    </span>
+                                    <span className="truncate">{sf.name}</span>
+                                  </span>
+                                  <span className="proto-port-tag">{sf.folderType}</span>
+                                </div>
+                                <div className="text-[11.5px] font-mono" style={{ color: 'var(--steel-blue)' }}>
+                                  {countEquipRecursive(sf.id)} Equipment
+                                </div>
+                              </div>
+                            ))}
+                        </div>
+                      </section>
+                    )}
+
+                    {/* Equipment in folder */}
+                    <section className="ra-card overflow-hidden">
+                      <div className="px-5 py-3 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-hairline)' }}>
+                        <span className="text-[13.5px] font-semibold">Equipment di Lokasi Ini</span>
+                      </div>
+                      {getChildren(selectedNode.id).filter((k) => k.kind === 'equipment').length === 0 ? (
+                        <div className="p-6 text-center text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
+                          Belum ada equipment di lokasi ini.
+                        </div>
+                      ) : (
+                        <div className="overflow-x-auto">
+                          <table className="w-full border-collapse text-left">
+                            <tbody>
+                              {getChildren(selectedNode.id)
+                                .filter((k) => k.kind === 'equipment')
+                                .map((eq) => (
+                                  <tr
+                                    key={eq.id}
+                                    onClick={() => setSelectedNodeId(eq.id)}
+                                    className="border-b cursor-pointer hover:bg-[var(--bg-row-hover)]"
+                                    style={{ borderColor: 'var(--border-hairline)' }}
+                                  >
+                                    <td className="py-3 px-5 font-mono font-semibold text-[13px]">{eq.name}</td>
+                                    <td className="py-3 px-4 text-[12.5px]">{eq.model}</td>
+                                    <td className="py-3 px-4 font-mono text-[12px]">{eq.ip}</td>
+                                    <td className="py-3 px-4 font-mono text-[12.5px] font-semibold">{eq.currentVersion}</td>
+                                  </tr>
+                                ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </section>
+                  </>
+                )}
+
+                {/* VIEW C: EQUIPMENT */}
+                {selectedNode && selectedNode.kind === 'equipment' && (
+                  <>
+                    <section className="ra-card p-5 lg:px-6 lg:py-5 space-y-4">
+                      <div className="flex flex-col gap-3.5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-start gap-3.5 min-w-0">
+                            <div
+                              style={{
+                                backgroundColor: 'var(--steel-blue-soft)',
+                                color: 'var(--steel-blue)',
+                                border: '1px solid var(--border-hairline)',
+                              }}
+                              className="w-10 h-10 rounded-[3px] flex items-center justify-center flex-shrink-0 mt-0.5"
+                            >
+                              <EquipIcon type={selectedNode.equipType} />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h1 className="text-[19px] font-bold font-mono tracking-tight">{selectedNode.name}</h1>
+                                <span className="proto-port-tag">{selectedNode.equipType}</span>
+                                <span
+                                  className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold px-2 py-0.5 rounded-[2px] whitespace-nowrap"
+                                  style={{
+                                    backgroundColor:
+                                      selectedNode.status === 'checked_out'
+                                        ? 'var(--crimson-soft)'
+                                        : 'rgba(31,136,61,0.12)',
+                                    color:
+                                      selectedNode.status === 'checked_out'
+                                        ? 'var(--crimson)'
+                                        : 'var(--dot-green)',
+                                  }}
+                                >
+                                  <span
+                                    className={`status-dot ${
+                                      selectedNode.status === 'checked_out' ? 'dot-locked' : 'dot-synced'
+                                    }`}
+                                  />
+                                  {selectedNode.status === 'checked_out' ? 'Checked-Out' : 'Synced'}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] mt-1" style={{ color: 'var(--text-muted)' }}>
+                                <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
+                                  {selectedNode.model}
+                                </span>
+                                <span>•</span>
+                                <span className="font-mono">
+                                  {selectedNode.fileName} ({selectedNode.currentVersion})
+                                </span>
+                                {selectedNode.ip && selectedNode.ip !== '-' && (
+                                  <>
+                                    <span>•</span>
+                                    <span className="font-mono">{selectedNode.ip}</span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="relative flex-shrink-0" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={() => setHeaderMenuOpen((v) => !v)}
+                              className="btn-outline !w-8 !px-0"
+                            >
+                              ⋮
+                            </button>
+                            {headerMenuOpen && (
+                              <div className="header-dropdown">
+                                <button
+                                  type="button"
+                                  className="ctx-item"
+                                  onClick={() => {
+                                    setHeaderMenuOpen(false);
+                                    openEditEquipment(selectedNode);
+                                  }}
+                                >
+                                  <span>Edit Equipment</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ctx-item"
+                                  onClick={() => {
+                                    setHeaderMenuOpen(false);
+                                    openDetail(selectedNode, 'specific');
+                                  }}
+                                >
+                                  <span>Konfigurasi</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ctx-item"
+                                  onClick={() => {
+                                    setHeaderMenuOpen(false);
+                                    setMoveModal({ nodeId: selectedNode.id, parentId: selectedNode.parentId || '' });
+                                  }}
+                                >
+                                  <span>Pindahkan</span>
+                                </button>
+                                <div className="my-1 border-t" style={{ borderColor: 'var(--border-hairline)' }} />
+                                <button
+                                  type="button"
+                                  className="ctx-item danger"
+                                  onClick={() => {
+                                    setHeaderMenuOpen(false);
+                                    setDeleteModal({ nodeId: selectedNode.id });
+                                  }}
+                                >
+                                  <span>Hapus</span>
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {selectedNode.versions?.[0] && (
+                            <button
+                              type="button"
+                              onClick={() => triggerDownload(selectedNode.versions![0].id)}
+                              className="btn-outline-blue"
+                            >
+                              Download {selectedNode.currentVersion}
+                            </button>
+                          )}
+
+                          {selectedNode.status === 'checked_out' ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setCheckInModal({
+                                    nodeId: selectedNode.id,
+                                    version: getNextVersionString(selectedNode.currentVersion),
+                                    engineer: selectedNode.checkedOutBy || ENGINEERS_LIST[0],
+                                    note: selectedNode.checkedOutNote || '',
+                                    file: null,
+                                    uploadPct: 0,
+                                    uploading: false,
+                                  })
+                                }
+                                className="btn-crimson"
+                              >
+                                Check-In
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleCancelCheckOut(selectedNode.id)}
+                                className="btn-outline"
+                              >
+                                Batalkan Lock
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCheckOutModal({
+                                  nodeId: selectedNode.id,
+                                  engineer: ENGINEERS_LIST[0],
+                                  note: '',
+                                })
+                              }
+                              className="btn-crimson"
+                            >
+                              Check-Out
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => openDetail(selectedNode, 'general')}
+                            className="btn-outline"
+                          >
+                            Detail
+                          </button>
+                        </div>
+                      </div>
+
+                      {selectedNode.status === 'checked_out' && (
+                        <div
+                          className="p-3.5 rounded-[3px] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[12px]"
+                          style={{
+                            backgroundColor: 'var(--crimson-soft)',
+                            border: '1px solid var(--crimson)',
+                          }}
+                        >
+                          <div className="space-y-0.5">
+                            <div className="font-semibold" style={{ color: 'var(--crimson)' }}>
+                              Dikunci oleh {selectedNode.checkedOutBy} • {selectedNode.checkedOutTime}
+                            </div>
+                            <div>{selectedNode.checkedOutNote}</div>
+                          </div>
+                        </div>
+                      )}
+
+                      <div
+                        className="pt-3 border-t grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"
+                        style={{ borderColor: 'var(--border-hairline)' }}
+                      >
+                        <div>
+                          <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>Tipe &amp; Merk</div>
+                          <div className="text-[13px] font-semibold mt-0.5">
+                            {selectedNode.equipType} • {selectedNode.brand || '-'}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>Model</div>
+                          <div className="text-[13px] font-mono font-semibold mt-0.5">{selectedNode.cpuModel || '-'}</div>
+                        </div>
+                        <div>
+                          <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>Software</div>
+                          <div className="text-[13px] font-medium mt-0.5">
+                            {selectedNode.software || '-'}{' '}
+                            {selectedNode.softwareVer && (
+                              <span className="font-mono text-[12px]" style={{ color: 'var(--text-muted)' }}>
+                                {selectedNode.softwareVer}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>File Program</div>
+                          <div className="text-[13px] font-mono font-semibold mt-0.5 truncate" style={{ color: 'var(--steel-blue)' }}>
+                            {selectedNode.fileName || '-'}
+                          </div>
+                        </div>
+                      </div>
+                    </section>
+
+                    {/* Konfigurasi Cards */}
+                    <section className="ra-card overflow-hidden">
+                      <div className="px-5 py-3 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-hairline)' }}>
+                        <span className="text-[13.5px] font-semibold">Konfigurasi</span>
+                        <button
+                          type="button"
+                          onClick={() => openDetail(selectedNode, 'specific')}
+                          className="ra-link text-[12px]"
+                        >
+                          Edit
+                        </button>
+                      </div>
+                      <ConfigBlocksDisplay blocks={selectedNode.configBlocks || []} />
+                    </section>
+
+                    {/* Version History */}
+                    <section className="ra-card overflow-hidden">
+                      <div className="px-5 py-3 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-hairline)' }}>
+                        <span className="text-[13.5px] font-semibold">Version History</span>
+                        <span className="text-[12px] font-mono" style={{ color: 'var(--text-muted)' }}>
+                          {selectedNode.fileName}
+                        </span>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full border-collapse text-left">
+                          <thead>
+                            <tr className="border-b text-[11px] font-semibold uppercase tracking-wider" style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}>
+                              <th className="py-2.5 px-5 w-28">Versi</th>
+                              <th className="py-2.5 px-4 w-44">Waktu</th>
+                              <th className="py-2.5 px-4 w-44">Engineer</th>
+                              <th className="py-2.5 px-4">Catatan / Work Order</th>
+                              <th className="py-2.5 px-4 w-24">Ukuran</th>
+                              <th className="py-2.5 px-5 w-36 text-right">Aksi</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {(selectedNode.versions || []).map((v, idx) => (
+                              <tr key={v.id} className="border-b hover:bg-[var(--bg-row-hover)]" style={{ borderColor: 'var(--border-hairline)' }}>
+                                <td className="py-3 px-5">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="font-mono font-semibold text-[13px]">{v.version}</span>
+                                    {idx === 0 && (
+                                      <span
+                                        className="text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px]"
+                                        style={{ backgroundColor: 'var(--steel-blue-soft)', color: 'var(--steel-blue)' }}
+                                      >
+                                        LATEST
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="py-3 px-4 text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
+                                  {v.timestamp}
+                                </td>
+                                <td className="py-3 px-4 text-[13px]">{v.engineer}</td>
+                                <td className="py-3 px-4 text-[13px]">{v.note}</td>
+                                <td className="py-3 px-4 font-mono text-xs" style={{ color: 'var(--text-muted)' }}>
+                                  {v.sizeMB > 0 ? `${v.sizeMB.toFixed(1)} MB` : '-'}
+                                </td>
+                                <td className="py-3 px-5 text-right">
+                                  <div className="inline-flex items-center gap-3">
+                                    <button type="button" onClick={() => triggerDownload(v.id)} className="ra-link text-xs">
+                                      Download
+                                    </button>
+                                    {idx > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setRestoreModal({ nodeId: selectedNode.id, version: v.version, reason: '' })
+                                        }
+                                        className="ra-link text-xs !text-[var(--crimson)]"
+                                      >
+                                        Restore
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </section>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : (
+          /* ACTIVITY LOG VIEW */
+          <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-7">
+            <div className="max-w-[1220px] mx-auto space-y-5">
+              <section className="ra-card p-5 lg:px-6 lg:py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <h1 className="text-[19px] font-semibold tracking-tight">Activity Log</h1>
+                <div className="flex flex-wrap items-center gap-2">
+                  {(['ALL', 'VERSION', 'EXPLORER', 'DOWNLOAD'] as const).map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setLogFilter(cat)}
+                      className={`preset-type-chip ${logFilter === cat ? 'selected' : ''}`}
+                    >
+                      {cat === 'ALL'
+                        ? 'Semua'
+                        : cat === 'VERSION'
+                          ? 'Version Control'
+                          : cat === 'EXPLORER'
+                            ? 'Explorer & Detail'
+                            : 'Download'}
+                    </button>
+                  ))}
+                </div>
+              </section>
+
+              <section className="ra-card overflow-hidden">
+                <div className="px-5 py-3 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-3" style={{ borderColor: 'var(--border-hairline)' }}>
+                  <span className="text-[13.5px] font-semibold">Riwayat Aktivitas</span>
+                  <input
+                    type="text"
+                    value={logSearch}
+                    onChange={(e) => setLogSearch(e.target.value)}
+                    placeholder="Filter equipment, engineer, Work Order..."
+                    className="ra-input w-full sm:w-80 !py-1.5 text-[12.5px]"
+                  />
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse text-left">
+                    <thead>
+                      <tr className="border-b text-[11px] font-semibold uppercase tracking-wider" style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}>
+                        <th className="py-2.5 px-5 w-44">Waktu</th>
+                        <th className="py-2.5 px-4 w-40">Aksi</th>
+                        <th className="py-2.5 px-4 w-48">Target</th>
+                        <th className="py-2.5 px-4">Keterangan</th>
+                        <th className="py-2.5 px-5 w-44">Engineer</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredLogs.map((log) => (
+                        <tr key={log.id} className="border-b hover:bg-[var(--bg-row-hover)]" style={{ borderColor: 'var(--border-hairline)' }}>
+                          <td className="py-3 px-5 font-mono text-xs" style={{ color: 'var(--text-muted)' }}>{log.timestamp}</td>
+                          <td className="py-3 px-4 text-xs font-semibold">{log.action}</td>
+                          <td className="py-3 px-4 font-mono text-[12.5px] font-semibold">{log.target}</td>
+                          <td className="py-3 px-4 text-[13px]">{log.detail}</td>
+                          <td className="py-3 px-5 text-xs">{log.engineer}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* MODAL: ADD / EDIT FOLDER */}
+      {folderModal && (
+        <div className="fixed inset-0 bg-black/55 z-50 flex items-center justify-center p-4">
+          <div className="ra-card w-full max-w-[540px] max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="px-6 py-4 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-hairline)' }}>
+              <h3 className="text-[18px] font-semibold" style={{ color: 'var(--crimson)' }}>
+                {folderModal.mode === 'edit' ? 'Edit Item' : 'Add New Item'}
+              </h3>
+              <button type="button" onClick={() => setFolderModal(null)} className="btn-outline !h-7 !w-7 !p-0 !border-transparent">
+                ✕
+              </button>
+            </div>
+            <form onSubmit={handleFolderSubmit} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+              <div className="flex-1 overflow-y-auto p-6 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-[12px] font-semibold mb-1.5">Nama Item</label>
+                    <input
+                      type="text"
+                      required
+                      value={folderModal.name}
+                      onChange={(e) => setFolderModal({ ...folderModal, name: e.target.value })}
+                      placeholder="Line 03 - Cup Noodle"
+                      className="ra-input w-full"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[12px] font-semibold mb-1.5">Lokasi Induk</label>
+                    <select
+                      value={folderModal.parentId}
+                      onChange={(e) => setFolderModal({ ...folderModal, parentId: e.target.value })}
+                      className="ra-input w-full"
+                    >
+                      <option value="">(PRN2 Plant Root)</option>
+                      {folderOptions
+                        .filter((o) => o.id !== folderModal.targetId)
+                        .map((o) => (
+                          <option key={o.id} value={o.id}>
+                            {o.label}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[12px] font-semibold mb-1.5">Tipe</label>
+                  <input
+                    type="text"
+                    required
+                    value={folderModal.folderType}
+                    onChange={(e) => setFolderModal({ ...folderModal, folderType: e.target.value })}
+                    className="ra-input w-full font-mono mb-2"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {PRESET_FOLDER_TYPES.map((p) => (
+                      <button
+                        key={p.type}
+                        type="button"
+                        onClick={() => setFolderModal({ ...folderModal, folderType: p.type, symbol: p.symbol })}
+                        className={`preset-type-chip ${folderModal.folderType === p.type ? 'selected' : ''}`}
+                      >
+                        {p.type}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <div className="px-6 py-3.5 border-t flex justify-end gap-2.5" style={{ borderColor: 'var(--border-hairline)' }}>
+                <button type="button" onClick={() => setFolderModal(null)} className="btn-slate">
+                  Batal
+                </button>
+                <button type="submit" disabled={busy} className="btn-crimson">
+                  Simpan
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: ADD / EDIT EQUIPMENT */}
+      {equipModal && (
+        <div className="fixed inset-0 bg-black/55 z-50 flex items-center justify-center p-4">
+          <div className="ra-card w-full max-w-[760px] max-h-[92vh] flex flex-col overflow-hidden">
+            <div className="px-6 py-4 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-hairline)' }}>
+              <h3 className="text-[18px] font-semibold" style={{ color: 'var(--crimson)' }}>
+                {equipModal.mode === 'edit' ? `Edit — ${equipModal.name}` : 'Add Equipment'}
+              </h3>
+              <button type="button" onClick={() => setEquipModal(null)} className="btn-outline !h-7 !w-7 !p-0 !border-transparent">
+                ✕
+              </button>
+            </div>
+            <form onSubmit={handleEquipSubmit} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+              <div className="flex-1 overflow-y-auto p-6 space-y-5">
+                <div className="space-y-3">
+                  <div className="spec-group-title">Identitas</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div>
+                      <label className="block text-[12px] font-semibold mb-1.5">Nama Equipment</label>
+                      <input
+                        type="text"
+                        required
+                        value={equipModal.name}
+                        onChange={(e) => setEquipModal({ ...equipModal, name: e.target.value })}
+                        placeholder="PLC_Steamer_L01"
+                        className="ra-input w-full font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[12px] font-semibold mb-1.5">Lokasi Induk (Panel / Area)</label>
+                      <select
+                        required
+                        value={equipModal.parentId}
+                        onChange={(e) => setEquipModal({ ...equipModal, parentId: e.target.value })}
+                        className="ra-input w-full"
+                      >
+                        {folderOptions.map((o) => (
+                          <option key={o.id} value={o.id}>
+                            {o.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="spec-group-title">Perangkat &amp; Software</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div>
+                      <label className="block text-[12px] font-semibold mb-1.5">Tipe Perangkat</label>
+                      <select
+                        value={equipModal.classId}
+                        onChange={(e) => {
+                          const nextCls = assetClassRegistry.get(e.target.value);
+                          setEquipModal({
+                            ...equipModal,
+                            classId: nextCls.id,
+                            brandSelect: !equipModal.cpuModel ? nextCls.defaultBrand : equipModal.brandSelect,
+                          });
+                        }}
+                        className="ra-input w-full"
+                      >
+                        {assetClassRegistry.listEquipmentClasses().map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[12px] font-semibold mb-1.5">Merk</label>
+                      <select
+                        value={equipModal.brandSelect}
+                        onChange={(e) => setEquipModal({ ...equipModal, brandSelect: e.target.value })}
+                        className="ra-input w-full"
+                      >
+                        {EQUIPMENT_BRAND_OPTIONS.map((b) => (
+                          <option key={b} value={b}>
+                            {b}
+                          </option>
+                        ))}
+                        <option value="__OTHER__">Other</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {equipModal.brandSelect === '__OTHER__' && (
+                    <div>
+                      <label className="block text-[12px] font-semibold mb-1.5">Nama Merk</label>
+                      <input
+                        type="text"
+                        required
+                        value={equipModal.customBrand}
+                        onChange={(e) => setEquipModal({ ...equipModal, customBrand: e.target.value })}
+                        placeholder="Panasonic, Fuji Electric, LS Electric..."
+                        className="ra-input w-full"
+                      />
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div>
+                      <label className="block text-[12px] font-semibold mb-1.5">Model PLC / HMI</label>
+                      <input
+                        type="text"
+                        value={equipModal.cpuModel}
+                        onChange={(e) => setEquipModal({ ...equipModal, cpuModel: e.target.value })}
+                        placeholder="FX5U-32MR/ES, TM221, cMT2108X2"
+                        className="ra-input w-full font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[12px] font-semibold mb-1.5">Nama File Program</label>
+                      <input
+                        type="text"
+                        value={equipModal.fileName}
+                        onChange={(e) => setEquipModal({ ...equipModal, fileName: e.target.value })}
+                        placeholder="MixPress_L01.gxw"
+                        className="ra-input w-full font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[12px] font-semibold mb-1.5">Software Pemrograman</label>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="sm:col-span-2">
+                        <input
+                          type="text"
+                          value={equipModal.software}
+                          onChange={(e) => setEquipModal({ ...equipModal, software: e.target.value })}
+                          placeholder="GX Works3, EcoStruxure, EasyBuilder Pro"
+                          className="ra-input w-full"
+                        />
+                      </div>
+                      <div>
+                        <input
+                          type="text"
+                          value={equipModal.softwareVer}
+                          onChange={(e) => setEquipModal({ ...equipModal, softwareVer: e.target.value })}
+                          placeholder="v1.106L"
+                          className="ra-input w-full font-mono"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <ConfigBlocksEditor
+                  classId={equipModal.classId}
+                  blocks={equipModal.configBlocks}
+                  onChange={(next) => setEquipModal({ ...equipModal, configBlocks: next })}
+                />
+              </div>
+
+              <div className="px-6 py-3.5 border-t flex justify-end gap-2.5 flex-shrink-0" style={{ borderColor: 'var(--border-hairline)' }}>
+                <button type="button" onClick={() => setEquipModal(null)} className="btn-slate">
+                  Batal
+                </button>
+                <button type="submit" disabled={busy} className="btn-crimson">
+                  Simpan
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: DETAIL & SPEC */}
+      {detailModal && (() => {
+        const node = nodeMap.get(detailModal.nodeId);
+        if (!node) return null;
+        const hasSpecific = isPanelNode(node) || node.kind === 'equipment';
+        return (
+          <div className="fixed inset-0 bg-black/55 z-50 flex items-center justify-center p-4">
+            <div className="ra-card w-full max-w-[760px] max-h-[92vh] flex flex-col overflow-hidden">
+              <div className="px-6 py-4 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-hairline)' }}>
+                <h3 className="text-[18px] font-semibold truncate" style={{ color: 'var(--crimson)' }}>
+                  {node.name}
+                </h3>
+                <button type="button" onClick={() => setDetailModal(null)} className="btn-outline !h-7 !w-7 !p-0 !border-transparent">
+                  ✕
+                </button>
+              </div>
+
+              {hasSpecific && (
+                <div className="detail-tab-bar flex-shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setDetailModal({ ...detailModal, tab: 'general' })}
+                    className={`detail-tab-btn ${detailModal.tab === 'general' ? 'active' : ''}`}
+                  >
+                    General
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDetailModal({ ...detailModal, tab: 'specific' })}
+                    className={`detail-tab-btn ${detailModal.tab === 'specific' ? 'active' : ''}`}
+                  >
+                    {node.kind === 'equipment' ? `Spesifik ${node.equipType}` : 'Spesifik Panel'}
+                  </button>
+                </div>
+              )}
+
+              <form onSubmit={handleDetailSubmit} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+                <div className="flex-1 overflow-y-auto p-6 space-y-4">
+                  {detailModal.tab === 'general' ? (
+                    <>
+                      {detailModal.image && (
+                        <div className="relative h-48 rounded-[3px] overflow-hidden border" style={{ borderColor: 'var(--border-hairline)' }}>
+                          <img
+                            src={detailModal.image}
+                            alt={node.name}
+                            onClick={() => setLightboxImg({ src: detailModal.image, caption: node.name })}
+                            className="w-full h-full object-cover cursor-zoom-in"
+                          />
+                        </div>
+                      )}
+                      <div>
+                        <label className="block text-[12px] font-semibold mb-1.5">Lokasi</label>
+                        <input
+                          type="text"
+                          value={detailModal.location}
+                          onChange={(e) => setDetailModal({ ...detailModal, location: e.target.value })}
+                          className="ra-input w-full"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[12px] font-semibold mb-1.5">Deskripsi</label>
+                        <textarea
+                          rows={3}
+                          value={detailModal.description}
+                          onChange={(e) => setDetailModal({ ...detailModal, description: e.target.value })}
+                          className="ra-input w-full"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[12px] font-semibold mb-1.5">Kustom Note</label>
+                        <textarea
+                          rows={3}
+                          value={detailModal.customNote}
+                          onChange={(e) => setDetailModal({ ...detailModal, customNote: e.target.value })}
+                          className="ra-input w-full font-mono text-[12.5px]"
+                        />
+                      </div>
+                    </>
+                  ) : isPanelNode(node) ? (
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div>
+                          <label className="block text-[12px] font-semibold mb-1.5">Kode Panel</label>
+                          <input
+                            type="text"
+                            value={detailModal.panelSpec.panelCode || ''}
+                            onChange={(e) =>
+                              setDetailModal({ ...detailModal, panelSpec: { ...detailModal.panelSpec, panelCode: e.target.value } })
+                            }
+                            className="ra-input w-full font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[12px] font-semibold mb-1.5">Enclosure &amp; IP Rating</label>
+                          <input
+                            type="text"
+                            value={detailModal.panelSpec.enclosureSpec || ''}
+                            onChange={(e) =>
+                              setDetailModal({ ...detailModal, panelSpec: { ...detailModal.panelSpec, enclosureSpec: e.target.value } })
+                            }
+                            className="ra-input w-full"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[12px] font-semibold mb-1.5">Incoming Breaker</label>
+                          <input
+                            type="text"
+                            value={detailModal.panelSpec.incomingBreaker || ''}
+                            onChange={(e) =>
+                              setDetailModal({ ...detailModal, panelSpec: { ...detailModal.panelSpec, incomingBreaker: e.target.value } })
+                            }
+                            className="ra-input w-full font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[12px] font-semibold mb-1.5">Network Switch OT</label>
+                          <input
+                            type="text"
+                            value={detailModal.panelSpec.networkSwitch || ''}
+                            onChange={(e) =>
+                              setDetailModal({ ...detailModal, panelSpec: { ...detailModal.panelSpec, networkSwitch: e.target.value } })
+                            }
+                            className="ra-input w-full font-mono"
+                          />
+                        </div>
+                      </div>
+                      <ConfigBlocksEditor
+                        classId="Panel"
+                        blocks={detailModal.panelBlocks}
+                        onChange={(next) => setDetailModal({ ...detailModal, panelBlocks: next })}
+                      />
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div>
+                          <label className="block text-[12px] font-semibold mb-1.5">Tipe Perangkat</label>
+                          <select
+                            value={detailModal.equipClassId}
+                            onChange={(e) => setDetailModal({ ...detailModal, equipClassId: e.target.value })}
+                            className="ra-input w-full"
+                          >
+                            {assetClassRegistry.listEquipmentClasses().map((c) => (
+                              <option key={c.id} value={c.id}>{c.label}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[12px] font-semibold mb-1.5">Merk</label>
+                          <select
+                            value={detailModal.brandSelect}
+                            onChange={(e) => setDetailModal({ ...detailModal, brandSelect: e.target.value })}
+                            className="ra-input w-full"
+                          >
+                            {EQUIPMENT_BRAND_OPTIONS.map((b) => (
+                              <option key={b} value={b}>{b}</option>
+                            ))}
+                            <option value="__OTHER__">Other</option>
+                          </select>
+                        </div>
+                      </div>
+                      {detailModal.brandSelect === '__OTHER__' && (
+                        <div>
+                          <label className="block text-[12px] font-semibold mb-1.5">Nama Merk</label>
+                          <input
+                            type="text"
+                            required
+                            value={detailModal.customBrand}
+                            onChange={(e) => setDetailModal({ ...detailModal, customBrand: e.target.value })}
+                            className="ra-input w-full"
+                          />
+                        </div>
+                      )}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div>
+                          <label className="block text-[12px] font-semibold mb-1.5">Model PLC / HMI</label>
+                          <input
+                            type="text"
+                            value={detailModal.cpuModel}
+                            onChange={(e) => setDetailModal({ ...detailModal, cpuModel: e.target.value })}
+                            className="ra-input w-full font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[12px] font-semibold mb-1.5">Nama File Program</label>
+                          <input
+                            type="text"
+                            value={detailModal.fileName}
+                            onChange={(e) => setDetailModal({ ...detailModal, fileName: e.target.value })}
+                            className="ra-input w-full font-mono"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-[12px] font-semibold mb-1.5">Software Pemrograman</label>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div className="sm:col-span-2">
+                            <input
+                              type="text"
+                              value={detailModal.software}
+                              onChange={(e) => setDetailModal({ ...detailModal, software: e.target.value })}
+                              className="ra-input w-full"
+                            />
+                          </div>
+                          <div>
+                            <input
+                              type="text"
+                              value={detailModal.softwareVer}
+                              onChange={(e) => setDetailModal({ ...detailModal, softwareVer: e.target.value })}
+                              className="ra-input w-full font-mono"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                      <ConfigBlocksEditor
+                        classId={detailModal.equipClassId}
+                        blocks={detailModal.equipBlocks}
+                        onChange={(next) => setDetailModal({ ...detailModal, equipBlocks: next })}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div className="px-6 py-3.5 border-t flex justify-end gap-2.5 flex-shrink-0" style={{ borderColor: 'var(--border-hairline)' }}>
+                  <button type="button" onClick={() => setDetailModal(null)} className="btn-slate">
+                    Tutup
+                  </button>
+                  <button type="submit" disabled={busy} className="btn-crimson">
+                    Simpan Detail
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* MODAL: CHECK-OUT */}
+      {checkOutModal && (
+        <div className="fixed inset-0 bg-black/55 z-50 flex items-center justify-center p-4">
+          <div className="ra-card w-full max-w-[480px] overflow-hidden">
+            <div className="px-6 py-4 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-hairline)' }}>
+              <h3 className="text-[18px] font-semibold" style={{ color: 'var(--crimson)' }}>Check-Out to Edit</h3>
+              <button type="button" onClick={() => setCheckOutModal(null)} className="btn-outline !h-7 !w-7 !p-0 !border-transparent">✕</button>
+            </div>
+            <form onSubmit={handleCheckOutSubmit} className="p-6 space-y-4">
+              <div>
+                <label className="block text-[12px] font-semibold mb-1.5">Engineer</label>
+                <select
+                  value={checkOutModal.engineer}
+                  onChange={(e) => setCheckOutModal({ ...checkOutModal, engineer: e.target.value })}
+                  className="ra-input w-full"
+                >
+                  {ENGINEERS_LIST.map((eng) => (
+                    <option key={eng} value={eng}>{eng}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[12px] font-semibold mb-1.5">Work Order / Tujuan Modifikasi</label>
+                <textarea
+                  rows={2}
+                  required
+                  value={checkOutModal.note}
+                  onChange={(e) => setCheckOutModal({ ...checkOutModal, note: e.target.value })}
+                  placeholder="WO-2026-1205 • Penyesuaian interlock sensor..."
+                  className="ra-input w-full"
+                />
+              </div>
+              <div className="pt-3 border-t flex justify-end gap-2.5" style={{ borderColor: 'var(--border-hairline)' }}>
+                <button type="button" onClick={() => setCheckOutModal(null)} className="btn-slate">Batal</button>
+                <button type="submit" disabled={busy} className="btn-crimson">Check-Out</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CHECK-IN NEW VERSION (WITH DIRECT RESUMABLE UPLOAD TO GOOGLE DRIVE) */}
+      {checkInModal && (
+        <div className="fixed inset-0 bg-black/55 z-50 flex items-center justify-center p-4">
+          <div className="ra-card w-full max-w-[520px] overflow-hidden">
+            <div className="px-6 py-4 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-hairline)' }}>
+              <h3 className="text-[18px] font-semibold" style={{ color: 'var(--crimson)' }}>Check-In New Version</h3>
+              <button type="button" disabled={checkInModal.uploading} onClick={() => setCheckInModal(null)} className="btn-outline !h-7 !w-7 !p-0 !border-transparent">✕</button>
+            </div>
+            <form onSubmit={handleCheckInSubmit} className="p-6 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-[12px] font-semibold mb-1.5">Versi Baru</label>
+                  <input
+                    type="text"
+                    required
+                    value={checkInModal.version}
+                    onChange={(e) => setCheckInModal({ ...checkInModal, version: e.target.value })}
+                    className="ra-input w-full font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[12px] font-semibold mb-1.5">Engineer</label>
+                  <select
+                    value={checkInModal.engineer}
+                    onChange={(e) => setCheckInModal({ ...checkInModal, engineer: e.target.value })}
+                    className="ra-input w-full"
+                  >
+                    {ENGINEERS_LIST.map((eng) => (
+                      <option key={eng} value={eng}>{eng}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[12px] font-semibold mb-1.5">File Program (Direct Upload ke Google Drive)</label>
+                <input
+                  type="file"
+                  onChange={(e) => setCheckInModal({ ...checkInModal, file: e.target.files?.[0] || null })}
+                  className="ra-input w-full text-xs"
+                />
+              </div>
+
+              {checkInModal.uploading && (
+                <div className="space-y-1">
+                  <div className="flex justify-between text-xs font-mono">
+                    <span>Uploading...</span>
+                    <span>{checkInModal.uploadPct}%</span>
+                  </div>
+                  <div className="w-full h-2 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--progress-track)' }}>
+                    <div
+                      className="h-full transition-all duration-150"
+                      style={{ backgroundColor: 'var(--steel-blue)', width: `${checkInModal.uploadPct}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-[12px] font-semibold mb-1.5">Catatan Perubahan</label>
+                <textarea
+                  rows={3}
+                  required
+                  value={checkInModal.note}
+                  onChange={(e) => setCheckInModal({ ...checkInModal, note: e.target.value })}
+                  className="ra-input w-full"
+                />
+              </div>
+
+              <div className="pt-3 border-t flex justify-end gap-2.5" style={{ borderColor: 'var(--border-hairline)' }}>
+                <button type="button" disabled={checkInModal.uploading} onClick={() => setCheckInModal(null)} className="btn-slate">Batal</button>
+                <button type="submit" disabled={checkInModal.uploading} className="btn-crimson">
+                  {checkInModal.uploading ? 'Uploading...' : 'Upload & Check-In'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: RESTORE */}
+      {restoreModal && (
+        <div className="fixed inset-0 bg-black/55 z-50 flex items-center justify-center p-4">
+          <div className="ra-card w-full max-w-[460px] overflow-hidden">
+            <div className="px-6 py-4 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-hairline)' }}>
+              <h3 className="text-[18px] font-semibold" style={{ color: 'var(--crimson)' }}>Restore Version</h3>
+              <button type="button" onClick={() => setRestoreModal(null)} className="btn-outline !h-7 !w-7 !p-0 !border-transparent">✕</button>
+            </div>
+            <div className="p-6 space-y-4">
+              <p className="text-[13px]" style={{ color: 'var(--text-muted)' }}>
+                Kembalikan program ke snapshot versi <strong>{restoreModal.version}</strong> sebagai revisi terbaru?
+              </p>
+              <input
+                type="text"
+                value={restoreModal.reason}
+                onChange={(e) => setRestoreModal({ ...restoreModal, reason: e.target.value })}
+                placeholder="Alasan rollback..."
+                className="ra-input w-full"
+              />
+              <div className="pt-3 border-t flex justify-end gap-2.5" style={{ borderColor: 'var(--border-hairline)' }}>
+                <button type="button" onClick={() => setRestoreModal(null)} className="btn-slate">Batal</button>
+                <button type="button" disabled={busy} onClick={handleRestoreSubmit} className="btn-crimson">Restore</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: MOVE */}
+      {moveModal && (
+        <div className="fixed inset-0 bg-black/55 z-50 flex items-center justify-center p-4">
+          <div className="ra-card w-full max-w-[460px] overflow-hidden">
+            <div className="px-6 py-4 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-hairline)' }}>
+              <h3 className="text-[18px] font-semibold" style={{ color: 'var(--crimson)' }}>Move Location</h3>
+              <button type="button" onClick={() => setMoveModal(null)} className="btn-outline !h-7 !w-7 !p-0 !border-transparent">✕</button>
+            </div>
+            <form onSubmit={handleMoveSubmit} className="p-6 space-y-4">
+              <select
+                value={moveModal.parentId}
+                onChange={(e) => setMoveModal({ ...moveModal, parentId: e.target.value })}
+                className="ra-input w-full"
+              >
+                <option value="">(PRN2 Plant Root)</option>
+                {folderOptions
+                  .filter((o) => o.id !== moveModal.nodeId && !getDescendantIds(moveModal.nodeId).includes(o.id))
+                  .map((o) => (
+                    <option key={o.id} value={o.id}>{o.label}</option>
+                  ))}
+              </select>
+              <div className="pt-3 border-t flex justify-end gap-2.5" style={{ borderColor: 'var(--border-hairline)' }}>
+                <button type="button" onClick={() => setMoveModal(null)} className="btn-slate">Batal</button>
+                <button type="submit" disabled={busy} className="btn-crimson">Pindahkan</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: DELETE */}
+      {deleteModal && (
+        <div className="fixed inset-0 bg-black/55 z-50 flex items-center justify-center p-4">
+          <div className="ra-card w-full max-w-[440px] overflow-hidden">
+            <div className="px-6 py-4 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-hairline)' }}>
+              <h3 className="text-[18px] font-semibold" style={{ color: 'var(--crimson)' }}>Delete Confirmation</h3>
+              <button type="button" onClick={() => setDeleteModal(null)} className="btn-outline !h-7 !w-7 !p-0 !border-transparent">✕</button>
+            </div>
+            <div className="p-6 space-y-4">
+              <p className="text-[13px]" style={{ color: 'var(--text-muted)' }}>
+                Hapus <strong>{nodeMap.get(deleteModal.nodeId)?.name}</strong> beserta seluruh isinya?
+              </p>
+              <div className="pt-3 border-t flex justify-end gap-2.5" style={{ borderColor: 'var(--border-hairline)' }}>
+                <button type="button" onClick={() => setDeleteModal(null)} className="btn-slate">Batal</button>
+                <button type="button" disabled={busy} onClick={handleDeleteConfirm} className="btn-crimson">Hapus</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* LIGHTBOX */}
+      {lightboxImg && (
+        <div
+          onClick={() => setLightboxImg(null)}
+          className="fixed inset-0 bg-black/85 z-[70] flex items-center justify-center p-6"
+        >
+          <img
+            src={lightboxImg.src}
+            alt={lightboxImg.caption}
+            className="max-w-full max-h-[85vh] object-contain rounded-[3px] border border-white/20"
+          />
+        </div>
+      )}
+
+      {/* TOASTS */}
+      <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none">
+        {toasts.map((t) => (
+          <div
+            key={t.id}
+            className="ra-card px-4 py-2.5 shadow-lg flex items-center gap-2.5 text-[12.5px] pointer-events-auto max-w-sm"
+            style={{
+              borderLeft: `3px solid ${
+                t.type === 'error' ? 'var(--crimson)' : t.type === 'success' ? 'var(--dot-green)' : 'var(--steel-blue)'
+              }`,
+            }}
+          >
+            <span className={`status-dot ${t.type === 'error' ? 'dot-locked' : t.type === 'success' ? 'dot-synced' : 'dot-info'}`} />
+            <span>{t.message}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

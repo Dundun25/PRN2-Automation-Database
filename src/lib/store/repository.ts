@@ -1,0 +1,788 @@
+import { desc, eq, inArray } from 'drizzle-orm';
+import { getDb, isDatabaseConfigured } from '@/db';
+import { activityLogs, nodes, nodeVersions } from '@/db/schema';
+import { buildTechnicalSvgUri, createSeedActivityLogs, createSeedNodes } from '@/db/seed-data';
+import {
+  assetClassRegistry,
+  configBlockRegistry,
+  enrichNodeSummaries,
+  formatNowWib,
+  getNextVersionString,
+  sanitizeConfigBlocks,
+} from '@/lib/domain/registry';
+import type {
+  ActivityCategory,
+  ActivityLogRecord,
+  ConfigBlockInstance,
+  NodeDetail,
+  NodeVersionRecord,
+  PanelSpec,
+  SystemStatus,
+  TreeNodeRecord,
+} from '@/lib/domain/types';
+import {
+  ensureDriveFolder,
+  getDriveRootFolderId,
+  isDriveConfigured,
+  updateDriveFolder,
+} from '@/lib/gdrive/client';
+
+// ============================================================================
+// IN-MEMORY FALLBACK STORE (used seamlessly before DATABASE_URL is configured)
+// ============================================================================
+declare global {
+  // eslint-disable-next-line no-var
+  var __prn2DemoStore:
+    | {
+        nodes: TreeNodeRecord[];
+        logs: ActivityLogRecord[];
+      }
+    | undefined;
+}
+
+function getDemoStore() {
+  if (!globalThis.__prn2DemoStore) {
+    globalThis.__prn2DemoStore = {
+      nodes: createSeedNodes(),
+      logs: createSeedActivityLogs(),
+    };
+  }
+  return globalThis.__prn2DemoStore;
+}
+
+function genId(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function getSystemStatus(): SystemStatus {
+  const databaseConnected = isDatabaseConfigured();
+  const driveConnected = isDriveConfigured();
+  return {
+    databaseConnected,
+    driveConnected,
+    mode: databaseConnected ? 'production' : 'demo',
+  };
+}
+
+// ============================================================================
+// READ OPERATIONS
+// ============================================================================
+export async function listAllNodes(): Promise<TreeNodeRecord[]> {
+  if (!isDatabaseConfigured()) {
+    return getDemoStore().nodes.map((n) => enrichNodeSummaries(n));
+  }
+
+  const db = getDb();
+  const [nodeRows, verRows] = await Promise.all([
+    db.select().from(nodes),
+    db.select().from(nodeVersions).orderBy(desc(nodeVersions.createdAt)),
+  ]);
+
+  const versionsByNode = new Map<string, NodeVersionRecord[]>();
+  for (const v of verRows) {
+    const list = versionsByNode.get(v.nodeId) || [];
+    list.push({
+      id: v.id,
+      nodeId: v.nodeId,
+      version: v.version,
+      fileName: v.fileName,
+      sizeBytes: Number(v.sizeBytes || 0),
+      sizeMB: +(Number(v.sizeBytes || 0) / (1024 * 1024)).toFixed(2),
+      driveFileId: v.driveFileId,
+      driveWebViewLink: v.driveWebViewLink,
+      sha256: v.sha256,
+      engineer: v.engineer,
+      note: v.note,
+      timestamp: v.timestampLabel,
+      createdAt: v.createdAt.toISOString(),
+    });
+    versionsByNode.set(v.nodeId, list);
+  }
+
+  return nodeRows.map((row) =>
+    enrichNodeSummaries({
+      id: row.id,
+      parentId: row.parentId,
+      kind: row.kind as 'folder' | 'equipment',
+      classId: row.classId,
+      name: row.name,
+      folderType: row.folderType ?? undefined,
+      symbol: row.symbol ?? undefined,
+      panelSpec: row.panelSpec ?? undefined,
+      equipType: row.equipType ?? undefined,
+      brand: row.brand ?? undefined,
+      cpuModel: row.cpuModel ?? undefined,
+      software: row.software ?? undefined,
+      softwareVer: row.softwareVer ?? undefined,
+      fileName: row.fileName ?? undefined,
+      currentVersion: row.currentVersion ?? undefined,
+      status: (row.status as 'synced' | 'checked_out') ?? 'synced',
+      checkedOutBy: row.checkedOutBy,
+      checkedOutTime: row.checkedOutTime,
+      checkedOutNote: row.checkedOutNote,
+      configBlocks: (row.configBlocks as ConfigBlockInstance[]) ?? [],
+      detail: (row.detail as NodeDetail) ?? {},
+      driveFolderId: row.driveFolderId,
+      versions: versionsByNode.get(row.id) || [],
+      updatedAt: row.updatedAt.toISOString(),
+    })
+  );
+}
+
+export async function listActivityLogs(): Promise<ActivityLogRecord[]> {
+  if (!isDatabaseConfigured()) {
+    return getDemoStore().logs;
+  }
+  const db = getDb();
+  const rows = await db
+    .select()
+    .from(activityLogs)
+    .orderBy(desc(activityLogs.createdAt))
+    .limit(200);
+  return rows.map((r) => ({
+    id: r.id,
+    timestamp: r.timestampLabel,
+    category: r.category as ActivityCategory,
+    action: r.action,
+    target: r.target,
+    detail: r.detail,
+    engineer: r.engineer,
+    createdAt: r.createdAt.toISOString(),
+  }));
+}
+
+export async function recordActivityLog(
+  category: ActivityCategory,
+  action: string,
+  target: string,
+  detail: string,
+  engineer = 'Syahdan Hanif (Shift 1)'
+): Promise<ActivityLogRecord> {
+  const entry: ActivityLogRecord = {
+    id: genId('log'),
+    timestamp: formatNowWib(),
+    category,
+    action,
+    target,
+    detail,
+    engineer,
+    createdAt: new Date().toISOString(),
+  };
+
+  if (!isDatabaseConfigured()) {
+    getDemoStore().logs.unshift(entry);
+    return entry;
+  }
+
+  const db = getDb();
+  await db.insert(activityLogs).values({
+    id: entry.id,
+    category: entry.category,
+    action: entry.action,
+    target: entry.target,
+    detail: entry.detail,
+    engineer: entry.engineer,
+    timestampLabel: entry.timestamp,
+  });
+  return entry;
+}
+
+// ============================================================================
+// GOOGLE DRIVE FOLDER PATH SYNCHRONIZATION
+// ============================================================================
+export async function ensureNodeDriveFolder(nodeId: string): Promise<string | null> {
+  if (!isDriveConfigured()) return null;
+
+  const all = await listAllNodes();
+  const byId = new Map(all.map((n) => [n.id, n]));
+  const target = byId.get(nodeId);
+  if (!target) return null;
+
+  // Build chain from root down to target
+  const chain: TreeNodeRecord[] = [];
+  let cur: TreeNodeRecord | undefined = target;
+  while (cur) {
+    chain.unshift(cur);
+    cur = cur.parentId ? byId.get(cur.parentId) : undefined;
+  }
+
+  let parentDriveId = getDriveRootFolderId();
+  for (const item of chain) {
+    if (item.driveFolderId) {
+      parentDriveId = item.driveFolderId;
+      continue;
+    }
+    const createdDriveId = await ensureDriveFolder(item.name, parentDriveId);
+    parentDriveId = createdDriveId;
+
+    // Persist driveFolderId back to DB / Demo store
+    if (!isDatabaseConfigured()) {
+      const storeNode = getDemoStore().nodes.find((n) => n.id === item.id);
+      if (storeNode) storeNode.driveFolderId = createdDriveId;
+    } else {
+      await getDb()
+        .update(nodes)
+        .set({ driveFolderId: createdDriveId, updatedAt: new Date() })
+        .where(eq(nodes.id, item.id));
+    }
+  }
+
+  return parentDriveId;
+}
+
+// ============================================================================
+// CREATE / UPDATE / DELETE NODES
+// ============================================================================
+export interface CreateNodeInput {
+  kind: 'folder' | 'equipment';
+  parentId: string | null;
+  name: string;
+  // Folder fields
+  folderType?: string;
+  symbol?: string;
+  // Equipment fields
+  classId?: string;
+  brand?: string;
+  cpuModel?: string;
+  software?: string;
+  softwareVer?: string;
+  fileName?: string;
+  configBlocks?: ConfigBlockInstance[];
+  engineer?: string;
+}
+
+export async function createNode(input: CreateNodeInput): Promise<TreeNodeRecord> {
+  const nowStr = formatNowWib();
+  const engineer = input.engineer || 'Syahdan Hanif (Shift 1)';
+
+  let record: TreeNodeRecord;
+  if (input.kind === 'folder') {
+    const folderType = (input.folderType || 'Item').trim();
+    const symbol = input.symbol || 'folder';
+    const isPanel = symbol === 'panel' || folderType.toLowerCase().includes('panel');
+    record = {
+      id: genId('fld'),
+      parentId: input.parentId || null,
+      kind: 'folder',
+      classId: isPanel ? 'Panel' : folderType,
+      name: input.name.trim(),
+      folderType,
+      symbol,
+      panelSpec: isPanel
+        ? {
+            panelCode: input.name.trim().split(' ')[0] || input.name.trim(),
+            panelCategory: 'Control Panel',
+            enclosureSpec: '',
+            safetyDrawing: '',
+            powerSource: '380VAC 3P+N+PE 50Hz',
+            incomingBreaker: '',
+            controlVoltage: '24VDC',
+            networkSwitch: '',
+            keyPic: '',
+          }
+        : null,
+      configBlocks: [],
+      driveFolderId: null,
+      detail: {
+        image: buildTechnicalSvgUri(
+          isPanel ? 'panel' : 'floorplan',
+          input.name.trim().toUpperCase(),
+          `${folderType.toUpperCase()} — PRN2`
+        ),
+        location: '',
+        description: '',
+        customNote: '',
+        updatedAt: nowStr,
+      },
+    };
+  } else {
+    const classId = input.classId || 'PLC';
+    const cls = assetClassRegistry.get(classId);
+    const brand = (input.brand || '').trim() || cls.defaultBrand;
+    const cpuModel = (input.cpuModel || '').trim();
+    const fileName =
+      (input.fileName || '').trim() || `${input.name.trim().replace(/\s+/g, '_')}.prg`;
+    const cleanedBlocks = sanitizeConfigBlocks(input.configBlocks || []);
+    const nodeId = genId('eq');
+
+    record = enrichNodeSummaries({
+      id: nodeId,
+      parentId: input.parentId || null,
+      kind: 'equipment',
+      classId: cls.id,
+      equipType: cls.id,
+      name: input.name.trim(),
+      brand,
+      cpuModel,
+      software: (input.software || '').trim(),
+      softwareVer: (input.softwareVer || '').trim(),
+      fileName,
+      currentVersion: 'v1.0',
+      status: 'synced',
+      checkedOutBy: null,
+      checkedOutTime: null,
+      checkedOutNote: null,
+      configBlocks: cleanedBlocks,
+      driveFolderId: null,
+      detail: {
+        image: buildTechnicalSvgUri('panel', input.name.trim().toUpperCase(), `${brand} ${cpuModel}`.trim()),
+        location: '',
+        description: '',
+        customNote: '',
+        updatedAt: nowStr,
+      },
+      versions: [
+        {
+          id: genId('ver'),
+          nodeId,
+          version: 'v1.0',
+          fileName,
+          sizeBytes: 0,
+          sizeMB: 0,
+          driveFileId: null,
+          driveWebViewLink: null,
+          sha256: null,
+          engineer,
+          note: 'Initial baseline registration in PRN2 Automation Database.',
+          timestamp: nowStr,
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    });
+  }
+
+  if (!isDatabaseConfigured()) {
+    getDemoStore().nodes.push(record);
+  } else {
+    const db = getDb();
+    await db.insert(nodes).values({
+      id: record.id,
+      parentId: record.parentId,
+      kind: record.kind,
+      classId: record.classId,
+      name: record.name,
+      folderType: record.folderType ?? null,
+      symbol: record.symbol ?? null,
+      panelSpec: record.panelSpec ?? null,
+      equipType: record.equipType ?? null,
+      brand: record.brand ?? null,
+      cpuModel: record.cpuModel ?? null,
+      software: record.software ?? null,
+      softwareVer: record.softwareVer ?? null,
+      fileName: record.fileName ?? null,
+      currentVersion: record.currentVersion ?? null,
+      status: record.status ?? 'synced',
+      primaryIp: record.ip && record.ip !== '-' ? record.ip : null,
+      configBlocks: record.configBlocks,
+      detail: record.detail,
+      driveFolderId: null,
+    });
+
+    if (record.versions && record.versions.length > 0) {
+      const v0 = record.versions[0];
+      await db.insert(nodeVersions).values({
+        id: v0.id,
+        nodeId: record.id,
+        version: v0.version,
+        fileName: v0.fileName,
+        sizeBytes: v0.sizeBytes,
+        driveFileId: null,
+        driveWebViewLink: null,
+        sha256: null,
+        engineer: v0.engineer,
+        note: v0.note,
+        timestampLabel: v0.timestamp,
+      });
+    }
+  }
+
+  // Mirror folder in Google Drive if configured (non-blocking error handling)
+  if (isDriveConfigured()) {
+    try {
+      record.driveFolderId = await ensureNodeDriveFolder(record.id);
+    } catch (err) {
+      console.error('Drive folder sync failed on createNode:', err);
+    }
+  }
+
+  await recordActivityLog(
+    'EXPLORER',
+    record.kind === 'folder' ? 'Create Item' : 'Add Equipment',
+    record.name,
+    record.kind === 'folder'
+      ? `Menambahkan ${record.folderType} baru ke Plant Explorer.`
+      : `Menambahkan ${record.equipType} ${record.model} (${record.fileName}).`,
+    engineer
+  );
+
+  return record;
+}
+
+export interface UpdateNodeInput {
+  name?: string;
+  parentId?: string | null;
+  folderType?: string;
+  symbol?: string;
+  panelSpec?: PanelSpec | null;
+  classId?: string;
+  brand?: string;
+  cpuModel?: string;
+  software?: string;
+  softwareVer?: string;
+  fileName?: string;
+  configBlocks?: ConfigBlockInstance[];
+  detail?: NodeDetail;
+  engineer?: string;
+}
+
+export async function updateNode(
+  nodeId: string,
+  patch: UpdateNodeInput
+): Promise<TreeNodeRecord | null> {
+  const all = await listAllNodes();
+  const existing = all.find((n) => n.id === nodeId);
+  if (!existing) return null;
+
+  const prevName = existing.name;
+  const prevParentId = existing.parentId;
+  const cleanedBlocks =
+    patch.configBlocks !== undefined ? sanitizeConfigBlocks(patch.configBlocks) : existing.configBlocks;
+
+  const updated: TreeNodeRecord = enrichNodeSummaries({
+    ...existing,
+    name: patch.name !== undefined ? patch.name.trim() : existing.name,
+    parentId: patch.parentId !== undefined ? patch.parentId : existing.parentId,
+    folderType: patch.folderType !== undefined ? patch.folderType.trim() : existing.folderType,
+    symbol: patch.symbol !== undefined ? patch.symbol : existing.symbol,
+    panelSpec: patch.panelSpec !== undefined ? patch.panelSpec : existing.panelSpec,
+    classId: patch.classId !== undefined ? patch.classId : existing.classId,
+    equipType: patch.classId !== undefined ? patch.classId : existing.equipType,
+    brand: patch.brand !== undefined ? patch.brand.trim() : existing.brand,
+    cpuModel: patch.cpuModel !== undefined ? patch.cpuModel.trim() : existing.cpuModel,
+    software: patch.software !== undefined ? patch.software.trim() : existing.software,
+    softwareVer: patch.softwareVer !== undefined ? patch.softwareVer.trim() : existing.softwareVer,
+    fileName: patch.fileName !== undefined ? patch.fileName.trim() || existing.fileName : existing.fileName,
+    configBlocks: cleanedBlocks,
+    detail:
+      patch.detail !== undefined
+        ? { ...existing.detail, ...patch.detail, updatedAt: formatNowWib() }
+        : existing.detail,
+  });
+
+  if (!isDatabaseConfigured()) {
+    const store = getDemoStore();
+    const idx = store.nodes.findIndex((n) => n.id === nodeId);
+    if (idx !== -1) store.nodes[idx] = updated;
+  } else {
+    await getDb()
+      .update(nodes)
+      .set({
+        name: updated.name,
+        parentId: updated.parentId,
+        folderType: updated.folderType ?? null,
+        symbol: updated.symbol ?? null,
+        panelSpec: updated.panelSpec ?? null,
+        classId: updated.classId,
+        equipType: updated.equipType ?? null,
+        brand: updated.brand ?? null,
+        cpuModel: updated.cpuModel ?? null,
+        software: updated.software ?? null,
+        softwareVer: updated.softwareVer ?? null,
+        fileName: updated.fileName ?? null,
+        primaryIp: updated.ip && updated.ip !== '-' ? updated.ip : null,
+        configBlocks: updated.configBlocks,
+        detail: updated.detail,
+        updatedAt: new Date(),
+      })
+      .where(eq(nodes.id, nodeId));
+  }
+
+  // Keep Google Drive folder name/location synced if Drive is active
+  if (isDriveConfigured() && existing.driveFolderId) {
+    try {
+      const nameChanged = updated.name !== prevName;
+      const parentChanged = updated.parentId !== prevParentId;
+      if (nameChanged || parentChanged) {
+        const oldParentDriveId = prevParentId
+          ? all.find((n) => n.id === prevParentId)?.driveFolderId || getDriveRootFolderId()
+          : getDriveRootFolderId();
+        const newParentDriveId = updated.parentId
+          ? (await ensureNodeDriveFolder(updated.parentId)) || getDriveRootFolderId()
+          : getDriveRootFolderId();
+        await updateDriveFolder(existing.driveFolderId, {
+          name: nameChanged ? updated.name : undefined,
+          oldParentId: parentChanged ? oldParentDriveId : undefined,
+          newParentId: parentChanged ? newParentDriveId : undefined,
+        });
+      }
+    } catch (err) {
+      console.error('Drive folder update sync failed:', err);
+    }
+  }
+
+  const actionLabel =
+    patch.parentId !== undefined && patch.parentId !== prevParentId && !patch.detail
+      ? 'Move Location'
+      : patch.detail
+        ? 'Update Detail'
+        : updated.kind === 'folder'
+          ? 'Edit Item'
+          : 'Edit Equipment';
+
+  await recordActivityLog(
+    'EXPLORER',
+    actionLabel,
+    updated.name,
+    `Memperbarui ${updated.name}${updated.kind === 'equipment' ? ` (${updated.configBlocks.length} konfigurasi)` : ''}.`,
+    patch.engineer
+  );
+
+  return updated;
+}
+
+export async function deleteNodeCascade(
+  nodeId: string,
+  engineer = 'Syahdan Hanif (Shift 1)'
+): Promise<{ deletedCount: number; targetName: string } | null> {
+  const all = await listAllNodes();
+  const target = all.find((n) => n.id === nodeId);
+  if (!target) return null;
+
+  const idsToRemove = new Set<string>([nodeId]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const n of all) {
+      if (n.parentId && idsToRemove.has(n.parentId) && !idsToRemove.has(n.id)) {
+        idsToRemove.add(n.id);
+        changed = true;
+      }
+    }
+  }
+
+  const idList = Array.from(idsToRemove);
+  if (!isDatabaseConfigured()) {
+    const store = getDemoStore();
+    store.nodes = store.nodes.filter((n) => !idsToRemove.has(n.id));
+  } else {
+    await getDb().delete(nodes).where(inArray(nodes.id, idList));
+  }
+
+  await recordActivityLog(
+    'EXPLORER',
+    'Delete Item',
+    target.name,
+    `Menghapus ${target.name} (${idList.length} node total).`,
+    engineer
+  );
+
+  return { deletedCount: idList.length, targetName: target.name };
+}
+
+// ============================================================================
+// VERSION CONTROL: CHECK-OUT, CANCEL CHECK-OUT, CHECK-IN, RESTORE
+// ============================================================================
+export async function checkOutEquipment(
+  nodeId: string,
+  engineer: string,
+  note: string
+): Promise<TreeNodeRecord | null> {
+  const all = await listAllNodes();
+  const eqNode = all.find((n) => n.id === nodeId && n.kind === 'equipment');
+  if (!eqNode) return null;
+
+  const nowStr = formatNowWib();
+  eqNode.status = 'checked_out';
+  eqNode.checkedOutBy = engineer;
+  eqNode.checkedOutTime = nowStr;
+  eqNode.checkedOutNote = note;
+
+  if (!isDatabaseConfigured()) {
+    const storeNode = getDemoStore().nodes.find((n) => n.id === nodeId);
+    if (storeNode) Object.assign(storeNode, eqNode);
+  } else {
+    await getDb()
+      .update(nodes)
+      .set({
+        status: 'checked_out',
+        checkedOutBy: engineer,
+        checkedOutTime: nowStr,
+        checkedOutNote: note,
+        updatedAt: new Date(),
+      })
+      .where(eq(nodes.id, nodeId));
+  }
+
+  await recordActivityLog('VERSION', 'Check-Out Lock', eqNode.name, `Dikunci untuk edit — ${note}`, engineer);
+  return eqNode;
+}
+
+export async function cancelCheckOutEquipment(
+  nodeId: string,
+  engineer = 'Syahdan Hanif (Shift 1)'
+): Promise<TreeNodeRecord | null> {
+  const all = await listAllNodes();
+  const eqNode = all.find((n) => n.id === nodeId && n.kind === 'equipment');
+  if (!eqNode) return null;
+
+  const prevEng = eqNode.checkedOutBy || '-';
+  eqNode.status = 'synced';
+  eqNode.checkedOutBy = null;
+  eqNode.checkedOutTime = null;
+  eqNode.checkedOutNote = null;
+
+  if (!isDatabaseConfigured()) {
+    const storeNode = getDemoStore().nodes.find((n) => n.id === nodeId);
+    if (storeNode) Object.assign(storeNode, eqNode);
+  } else {
+    await getDb()
+      .update(nodes)
+      .set({
+        status: 'synced',
+        checkedOutBy: null,
+        checkedOutTime: null,
+        checkedOutNote: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(nodes.id, nodeId));
+  }
+
+  await recordActivityLog(
+    'VERSION',
+    'Cancel Check-Out',
+    eqNode.name,
+    `Lock dibatalkan (sebelumnya dikunci oleh ${prevEng}).`,
+    engineer
+  );
+  return eqNode;
+}
+
+export interface CheckInVersionInput {
+  version: string;
+  fileName: string;
+  sizeBytes: number;
+  driveFileId: string | null;
+  driveWebViewLink: string | null;
+  sha256: string | null;
+  engineer: string;
+  note: string;
+}
+
+export async function checkInEquipmentVersion(
+  nodeId: string,
+  input: CheckInVersionInput
+): Promise<TreeNodeRecord | null> {
+  const all = await listAllNodes();
+  const eqNode = all.find((n) => n.id === nodeId && n.kind === 'equipment');
+  if (!eqNode) return null;
+
+  const nowStr = formatNowWib();
+  const newVer: NodeVersionRecord = {
+    id: genId('ver'),
+    nodeId,
+    version: input.version.trim(),
+    fileName: input.fileName.trim() || eqNode.fileName || 'Program.prg',
+    sizeBytes: input.sizeBytes || 0,
+    sizeMB: +(Math.max(0, input.sizeBytes || 0) / (1024 * 1024)).toFixed(2),
+    driveFileId: input.driveFileId,
+    driveWebViewLink: input.driveWebViewLink,
+    sha256: input.sha256,
+    engineer: input.engineer,
+    note: input.note.trim(),
+    timestamp: nowStr,
+    createdAt: new Date().toISOString(),
+  };
+
+  eqNode.fileName = newVer.fileName;
+  eqNode.currentVersion = newVer.version;
+  eqNode.status = 'synced';
+  eqNode.checkedOutBy = null;
+  eqNode.checkedOutTime = null;
+  eqNode.checkedOutNote = null;
+  eqNode.detail = { ...eqNode.detail, updatedAt: nowStr };
+  eqNode.versions = [newVer, ...(eqNode.versions || [])];
+
+  if (!isDatabaseConfigured()) {
+    const storeNode = getDemoStore().nodes.find((n) => n.id === nodeId);
+    if (storeNode) Object.assign(storeNode, eqNode);
+  } else {
+    const db = getDb();
+    await db.insert(nodeVersions).values({
+      id: newVer.id,
+      nodeId,
+      version: newVer.version,
+      fileName: newVer.fileName,
+      sizeBytes: newVer.sizeBytes,
+      driveFileId: newVer.driveFileId,
+      driveWebViewLink: newVer.driveWebViewLink,
+      sha256: newVer.sha256,
+      engineer: newVer.engineer,
+      note: newVer.note,
+      timestampLabel: newVer.timestamp,
+    });
+    await db
+      .update(nodes)
+      .set({
+        fileName: eqNode.fileName,
+        currentVersion: eqNode.currentVersion,
+        status: 'synced',
+        checkedOutBy: null,
+        checkedOutTime: null,
+        checkedOutNote: null,
+        detail: eqNode.detail,
+        updatedAt: new Date(),
+      })
+      .where(eq(nodes.id, nodeId));
+  }
+
+  await recordActivityLog(
+    'VERSION',
+    'Check-In Version',
+    eqNode.name,
+    `Upload versi ${newVer.version} (${newVer.fileName}) — ${newVer.note}`,
+    newVer.engineer
+  );
+  return eqNode;
+}
+
+export async function restoreEquipmentVersion(
+  nodeId: string,
+  targetVersion: string,
+  reason: string,
+  engineer = 'Syahdan Hanif (Shift 1)'
+): Promise<TreeNodeRecord | null> {
+  const all = await listAllNodes();
+  const eqNode = all.find((n) => n.id === nodeId && n.kind === 'equipment');
+  if (!eqNode) return null;
+
+  const snap = (eqNode.versions || []).find((v) => v.version === targetVersion);
+  if (!snap) return null;
+
+  const nextVer = getNextVersionString(eqNode.currentVersion);
+  const finalReason = reason.trim() || `Rollback ke versi stabil ${snap.version}`;
+
+  return checkInEquipmentVersion(nodeId, {
+    version: nextVer,
+    fileName: snap.fileName,
+    sizeBytes: snap.sizeBytes,
+    driveFileId: snap.driveFileId,
+    driveWebViewLink: snap.driveWebViewLink,
+    sha256: snap.sha256,
+    engineer,
+    note: `[RESTORE dari ${snap.version}] ${finalReason}`,
+  });
+}
+
+export async function findVersionById(versionId: string): Promise<{
+  version: NodeVersionRecord;
+  node: TreeNodeRecord;
+} | null> {
+  const all = await listAllNodes();
+  for (const n of all) {
+    const v = (n.versions || []).find((item) => item.id === versionId);
+    if (v) return { version: v, node: n };
+  }
+  return null;
+}
+
+export { configBlockRegistry };
