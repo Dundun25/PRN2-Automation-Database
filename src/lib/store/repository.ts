@@ -1,6 +1,13 @@
-import { desc, eq, inArray } from 'drizzle-orm';
+import { desc, eq, inArray, sql } from 'drizzle-orm';
 import { getDb, isDatabaseConfigured } from '@/db';
-import { activityLogs, nodes, nodeVersions } from '@/db/schema';
+import {
+  activityLogs,
+  catalogModels,
+  catalogSoftwares,
+  catalogSoftwareVersions,
+  nodes,
+  nodeVersions,
+} from '@/db/schema';
 import { buildTechnicalSvgUri, createSeedActivityLogs, createSeedNodes } from '@/db/seed-data';
 import {
   assetClassRegistry,
@@ -14,6 +21,7 @@ import type {
   ActivityCategory,
   ActivityLogRecord,
   ConfigBlockInstance,
+  EquipmentCatalog,
   NodeDetail,
   NodeVersionRecord,
   PanelSpec,
@@ -149,6 +157,184 @@ export async function listActivityLogs(): Promise<ActivityLogRecord[]> {
     engineer: r.engineer,
     createdAt: r.createdAt.toISOString(),
   }));
+}
+
+// ============================================================================
+// SELF-GROWING BRAND CATALOG (Models, Software, Versions)
+// ============================================================================
+export async function recordEquipmentCatalog(input: {
+  brand?: string | null;
+  equipType?: string | null;
+  cpuModel?: string | null;
+  software?: string | null;
+  softwareVer?: string | null;
+}): Promise<void> {
+  if (!isDatabaseConfigured()) return;
+
+  const brand = (input.brand || '').trim();
+  const equipType = (input.equipType || 'PLC').trim() || 'PLC';
+  const cpuModel = (input.cpuModel || '').trim();
+  const software = (input.software || '').trim();
+  const softwareVer = (input.softwareVer || '').trim();
+  if (!brand) return;
+
+  const db = getDb();
+  const now = new Date();
+
+  try {
+    if (cpuModel) {
+      await db
+        .insert(catalogModels)
+        .values({
+          id: genId('cmod'),
+          brand,
+          equipType,
+          modelName: cpuModel,
+          usageCount: 1,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [catalogModels.brand, catalogModels.equipType, catalogModels.modelName],
+          set: {
+            usageCount: sql`${catalogModels.usageCount} + 1`,
+            updatedAt: now,
+          },
+        });
+    }
+
+    if (software) {
+      await db
+        .insert(catalogSoftwares)
+        .values({
+          id: genId('csw'),
+          brand,
+          equipType,
+          softwareName: software,
+          usageCount: 1,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [catalogSoftwares.brand, catalogSoftwares.equipType, catalogSoftwares.softwareName],
+          set: {
+            usageCount: sql`${catalogSoftwares.usageCount} + 1`,
+            updatedAt: now,
+          },
+        });
+    }
+
+    if (software && softwareVer) {
+      await db
+        .insert(catalogSoftwareVersions)
+        .values({
+          id: genId('cver'),
+          brand,
+          softwareName: software,
+          version: softwareVer,
+          usageCount: 1,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [
+            catalogSoftwareVersions.brand,
+            catalogSoftwareVersions.softwareName,
+            catalogSoftwareVersions.version,
+          ],
+          set: {
+            usageCount: sql`${catalogSoftwareVersions.usageCount} + 1`,
+            updatedAt: now,
+          },
+        });
+    }
+  } catch (err) {
+    // Non-fatal: never block equipment creation/update if catalog table isn't migrated yet
+    console.warn('recordEquipmentCatalog skipped:', err);
+  }
+}
+
+export async function getEquipmentCatalog(
+  existingNodes?: TreeNodeRecord[]
+): Promise<EquipmentCatalog> {
+  const modelMap = new Map<string, { brand: string; equipType: string; modelName: string; usageCount: number }>();
+  const swMap = new Map<string, { brand: string; equipType: string; softwareName: string; usageCount: number }>();
+  const verMap = new Map<string, { brand: string; softwareName: string; version: string; usageCount: number }>();
+
+  const upsertModel = (brand: string, equipType: string, modelName: string, usageCount: number) => {
+    const b = brand.trim();
+    const t = (equipType || 'PLC').trim();
+    const m = modelName.trim();
+    if (!b || !m) return;
+    const key = `${b.toLowerCase()}|${t.toLowerCase()}|${m.toLowerCase()}`;
+    const prev = modelMap.get(key);
+    if (!prev) modelMap.set(key, { brand: b, equipType: t, modelName: m, usageCount });
+    else prev.usageCount = Math.max(prev.usageCount, usageCount);
+  };
+
+  const upsertSw = (brand: string, equipType: string, softwareName: string, usageCount: number) => {
+    const b = brand.trim();
+    const t = (equipType || 'PLC').trim();
+    const s = softwareName.trim();
+    if (!b || !s) return;
+    const key = `${b.toLowerCase()}|${t.toLowerCase()}|${s.toLowerCase()}`;
+    const prev = swMap.get(key);
+    if (!prev) swMap.set(key, { brand: b, equipType: t, softwareName: s, usageCount });
+    else prev.usageCount = Math.max(prev.usageCount, usageCount);
+  };
+
+  const upsertVer = (brand: string, softwareName: string, version: string, usageCount: number) => {
+    const b = brand.trim();
+    const s = softwareName.trim();
+    const v = version.trim();
+    if (!b || !s || !v) return;
+    const key = `${b.toLowerCase()}|${s.toLowerCase()}|${v.toLowerCase()}`;
+    const prev = verMap.get(key);
+    if (!prev) verMap.set(key, { brand: b, softwareName: s, version: v, usageCount });
+    else prev.usageCount = Math.max(prev.usageCount, usageCount);
+  };
+
+  // 1. Read persisted catalog tables from Neon Postgres when connected
+  if (isDatabaseConfigured()) {
+    try {
+      const db = getDb();
+      const [mRows, sRows, vRows] = await Promise.all([
+        db.select().from(catalogModels).orderBy(desc(catalogModels.usageCount)),
+        db.select().from(catalogSoftwares).orderBy(desc(catalogSoftwares.usageCount)),
+        db.select().from(catalogSoftwareVersions).orderBy(desc(catalogSoftwareVersions.usageCount)),
+      ]);
+      for (const r of mRows) upsertModel(r.brand, r.equipType, r.modelName, r.usageCount);
+      for (const r of sRows) upsertSw(r.brand, r.equipType, r.softwareName, r.usageCount);
+      for (const r of vRows) upsertVer(r.brand, r.softwareName, r.version, r.usageCount);
+    } catch (err) {
+      console.warn('getEquipmentCatalog DB read fallback:', err);
+    }
+  }
+
+  // 2. Always merge live equipment nodes so existing & seeded entries are immediately suggested
+  const nodeList = existingNodes ?? (await listAllNodes());
+  for (const n of nodeList) {
+    if (n.kind !== 'equipment') continue;
+    const brand = (n.brand || '').trim();
+    const equipType = (n.equipType || n.classId || 'PLC').trim();
+    if (!brand) continue;
+    if (n.cpuModel) upsertModel(brand, equipType, n.cpuModel, 1);
+    if (n.software) upsertSw(brand, equipType, n.software, 1);
+    if (n.software && n.softwareVer) upsertVer(brand, n.software, n.softwareVer, 1);
+  }
+
+  const byPopThenAlpha = <T extends { usageCount: number }>(
+    arr: T[],
+    labelFn: (item: T) => string
+  ) =>
+    arr.sort(
+      (a, b) =>
+        b.usageCount - a.usageCount ||
+        labelFn(a).localeCompare(labelFn(b), 'id', { sensitivity: 'base' })
+    );
+
+  return {
+    models: byPopThenAlpha(Array.from(modelMap.values()), (x) => x.modelName),
+    softwares: byPopThenAlpha(Array.from(swMap.values()), (x) => x.softwareName),
+    softwareVersions: byPopThenAlpha(Array.from(verMap.values()), (x) => x.version),
+  };
 }
 
 export async function recordActivityLog(
@@ -396,6 +582,17 @@ export async function createNode(input: CreateNodeInput): Promise<TreeNodeRecord
     }
   }
 
+  // Self-growing brand catalog: learn model, software & version automatically
+  if (record.kind === 'equipment') {
+    await recordEquipmentCatalog({
+      brand: record.brand,
+      equipType: record.equipType,
+      cpuModel: record.cpuModel,
+      software: record.software,
+      softwareVer: record.softwareVer,
+    });
+  }
+
   // Mirror folder in Google Drive if configured (non-blocking error handling)
   if (isDriveConfigured()) {
     try {
@@ -495,6 +692,17 @@ export async function updateNode(
         updatedAt: new Date(),
       })
       .where(eq(nodes.id, nodeId));
+  }
+
+  // Self-growing brand catalog: learn updated model, software & version automatically
+  if (updated.kind === 'equipment') {
+    await recordEquipmentCatalog({
+      brand: updated.brand,
+      equipType: updated.equipType,
+      cpuModel: updated.cpuModel,
+      software: updated.software,
+      softwareVer: updated.softwareVer,
+    });
   }
 
   // Keep Google Drive folder name/location synced if Drive is active

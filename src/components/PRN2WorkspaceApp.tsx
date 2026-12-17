@@ -14,11 +14,13 @@ import type {
   ActivityCategory,
   ActivityLogRecord,
   ConfigBlockInstance,
+  EquipmentCatalog,
   PanelSpec,
   SystemStatus,
   TreeNodeRecord,
 } from '@/lib/domain/types';
 import { uploadFileDirectToDrive } from '@/lib/gdrive/browserUpload';
+import { AutocompleteInput, type AutocompleteOption } from './AutocompleteInput';
 import { ConfigBlocksDisplay } from './ConfigBlocksDisplay';
 import { ConfigBlocksEditor } from './ConfigBlocksEditor';
 import { EquipIcon, FolderSymbolIcon, WingsLogo } from './Icons';
@@ -26,6 +28,7 @@ import { EquipIcon, FolderSymbolIcon, WingsLogo } from './Icons';
 interface Props {
   initialNodes: TreeNodeRecord[];
   initialLogs: ActivityLogRecord[];
+  initialCatalog: EquipmentCatalog;
   initialStatus: SystemStatus;
 }
 
@@ -35,9 +38,48 @@ interface ToastItem {
   type: 'info' | 'success' | 'error';
 }
 
-export function PRN2WorkspaceApp({ initialNodes, initialLogs, initialStatus }: Props) {
+function compressImageToDataUrl(file: File, maxWidth = 960, quality = 0.8): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      if (file.type === 'image/svg+xml' || file.type === 'image/gif') {
+        resolve(dataUrl);
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => resolve(dataUrl);
+      img.onload = () => {
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export function PRN2WorkspaceApp({
+  initialNodes,
+  initialLogs,
+  initialCatalog,
+  initialStatus,
+}: Props) {
   const [nodes, setNodes] = useState<TreeNodeRecord[]>(initialNodes);
   const [logs, setLogs] = useState<ActivityLogRecord[]>(initialLogs);
+  const [catalog, setCatalog] = useState<EquipmentCatalog>(initialCatalog);
   const [status, setStatus] = useState<SystemStatus>(initialStatus);
 
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(
@@ -142,13 +184,106 @@ export function PRN2WorkspaceApp({ initialNodes, initialLogs, initialStatus }: P
     }, 3400);
   };
 
+  const detailImageInputRef = useRef<HTMLInputElement>(null);
+
   const refreshData = async () => {
     const res = await fetch('/api/bootstrap', { cache: 'no-store' });
     if (!res.ok) return;
     const data = await res.json();
     setNodes(data.nodes || []);
     setLogs(data.logs || []);
+    if (data.catalog) setCatalog(data.catalog);
     if (data.status) setStatus(data.status);
+  };
+
+  const resolveBrand = (brandSelect: string, customBrand: string) =>
+    (brandSelect === '__OTHER__' ? customBrand : brandSelect).trim();
+
+  const getModelOptions = (brand: string, equipType: string): AutocompleteOption[] => {
+    const b = brand.trim().toLowerCase();
+    const t = equipType.trim().toLowerCase();
+    const seen = new Set<string>();
+    const result: AutocompleteOption[] = [];
+
+    // Primary: exact brand + equipType
+    for (const m of catalog.models) {
+      if (b && m.brand.toLowerCase() !== b) continue;
+      if (t && m.equipType.toLowerCase() !== t) continue;
+      const key = m.modelName.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      result.push({
+        value: m.modelName,
+        meta: m.usageCount > 1 ? `${m.usageCount}×` : undefined,
+      });
+    }
+    return result;
+  };
+
+  const getSoftwareOptions = (brand: string, equipType: string): AutocompleteOption[] => {
+    const b = brand.trim().toLowerCase();
+    const t = equipType.trim().toLowerCase();
+    const seen = new Set<string>();
+    const result: AutocompleteOption[] = [];
+
+    // Primary: same brand + equipType, then same brand (other equipType)
+    const primary = catalog.softwares.filter(
+      (s) => (!b || s.brand.toLowerCase() === b) && (!t || s.equipType.toLowerCase() === t)
+    );
+    const secondary = catalog.softwares.filter(
+      (s) => (!b || s.brand.toLowerCase() === b) && t && s.equipType.toLowerCase() !== t
+    );
+    for (const s of [...primary, ...secondary]) {
+      const key = s.softwareName.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      result.push({
+        value: s.softwareName,
+        meta: s.usageCount > 1 ? `${s.usageCount}×` : undefined,
+      });
+    }
+    return result;
+  };
+
+  const getSoftwareVersionOptions = (brand: string, software: string): AutocompleteOption[] => {
+    const b = brand.trim().toLowerCase();
+    const sw = software.trim().toLowerCase();
+    const seen = new Set<string>();
+    const result: AutocompleteOption[] = [];
+
+    const primary = catalog.softwareVersions.filter(
+      (v) => (!b || v.brand.toLowerCase() === b) && (!sw || v.softwareName.toLowerCase() === sw)
+    );
+    const secondary = sw
+      ? catalog.softwareVersions.filter(
+          (v) => v.softwareName.toLowerCase() === sw && b && v.brand.toLowerCase() !== b
+        )
+      : [];
+    for (const v of [...primary, ...secondary]) {
+      const key = v.version.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      result.push({
+        value: v.version,
+        meta: v.usageCount > 1 ? `${v.usageCount}×` : undefined,
+      });
+    }
+    return result;
+  };
+
+  const handleDetailImageFile = async (file: File | null | undefined) => {
+    if (!file || !detailModal) return;
+    if (!file.type.startsWith('image/')) {
+      addToast('File harus berupa gambar (JPG, PNG, WebP, SVG).', 'error');
+      return;
+    }
+    try {
+      const compressed = await compressImageToDataUrl(file);
+      setDetailModal((prev) => (prev ? { ...prev, image: compressed } : prev));
+      addToast('Foto berhasil dimuat. Klik "Simpan Detail" untuk menyimpan.', 'info');
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Gagal memproses gambar.', 'error');
+    }
   };
 
   useEffect(() => {
@@ -1911,12 +2046,16 @@ export function PRN2WorkspaceApp({ initialNodes, initialLogs, initialStatus }: P
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
                       <label className="block text-[12px] font-semibold mb-1.5">Model PLC / HMI</label>
-                      <input
-                        type="text"
+                      <AutocompleteInput
                         value={equipModal.cpuModel}
-                        onChange={(e) => setEquipModal({ ...equipModal, cpuModel: e.target.value })}
+                        onChange={(next) => setEquipModal({ ...equipModal, cpuModel: next })}
+                        options={getModelOptions(
+                          resolveBrand(equipModal.brandSelect, equipModal.customBrand),
+                          equipModal.classId
+                        )}
                         placeholder="FX5U-32MR/ES, TM221, cMT2108X2"
-                        className="ra-input w-full font-mono"
+                        className="font-mono"
+                        emptyHint="Simpan ke katalog"
                       />
                     </div>
                     <div>
@@ -1935,21 +2074,28 @@ export function PRN2WorkspaceApp({ initialNodes, initialLogs, initialStatus }: P
                     <label className="block text-[12px] font-semibold mb-1.5">Software Pemrograman</label>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div className="sm:col-span-2">
-                        <input
-                          type="text"
+                        <AutocompleteInput
                           value={equipModal.software}
-                          onChange={(e) => setEquipModal({ ...equipModal, software: e.target.value })}
+                          onChange={(next) => setEquipModal({ ...equipModal, software: next })}
+                          options={getSoftwareOptions(
+                            resolveBrand(equipModal.brandSelect, equipModal.customBrand),
+                            equipModal.classId
+                          )}
                           placeholder="GX Works3, EcoStruxure, EasyBuilder Pro"
-                          className="ra-input w-full"
+                          emptyHint="Simpan ke katalog"
                         />
                       </div>
                       <div>
-                        <input
-                          type="text"
+                        <AutocompleteInput
                           value={equipModal.softwareVer}
-                          onChange={(e) => setEquipModal({ ...equipModal, softwareVer: e.target.value })}
+                          onChange={(next) => setEquipModal({ ...equipModal, softwareVer: next })}
+                          options={getSoftwareVersionOptions(
+                            resolveBrand(equipModal.brandSelect, equipModal.customBrand),
+                            equipModal.software
+                          )}
                           placeholder="v1.106L"
-                          className="ra-input w-full font-mono"
+                          className="font-mono"
+                          emptyHint="Versi baru"
                         />
                       </div>
                     </div>
@@ -2016,15 +2162,76 @@ export function PRN2WorkspaceApp({ initialNodes, initialLogs, initialStatus }: P
                 <div className="flex-1 overflow-y-auto p-6 space-y-4">
                   {detailModal.tab === 'general' ? (
                     <>
-                      {detailModal.image && (
-                        <div className="relative h-48 rounded-[3px] overflow-hidden border" style={{ borderColor: 'var(--border-hairline)' }}>
-                          <img
-                            src={detailModal.image}
-                            alt={node.name}
-                            onClick={() => setLightboxImg({ src: detailModal.image, caption: node.name })}
-                            className="w-full h-full object-cover cursor-zoom-in"
-                          />
+                      <input
+                        ref={detailImageInputRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          void handleDetailImageFile(e.target.files?.[0]);
+                          e.currentTarget.value = '';
+                        }}
+                      />
+                      {detailModal.image ? (
+                        <div className="space-y-2">
+                          <div
+                            className="relative h-48 rounded-[3px] overflow-hidden border group"
+                            style={{ borderColor: 'var(--border-hairline)' }}
+                          >
+                            <img
+                              src={detailModal.image}
+                              alt={node.name}
+                              onClick={() => setLightboxImg({ src: detailModal.image, caption: node.name })}
+                              className="w-full h-full object-cover cursor-zoom-in"
+                            />
+                            <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => detailImageInputRef.current?.click()}
+                                className="h-7 px-2.5 text-[11.5px] font-semibold rounded-[3px] border shadow-sm cursor-pointer"
+                                style={{
+                                  backgroundColor: 'var(--bg-surface)',
+                                  color: 'var(--text-primary)',
+                                  borderColor: 'var(--border-strong)',
+                                }}
+                              >
+                                Ganti Foto
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDetailModal({ ...detailModal, image: '' })}
+                                className="h-7 px-2 text-[11.5px] font-semibold rounded-[3px] border shadow-sm cursor-pointer"
+                                style={{
+                                  backgroundColor: 'var(--bg-surface)',
+                                  color: 'var(--crimson)',
+                                  borderColor: 'var(--border-strong)',
+                                }}
+                              >
+                                Hapus
+                              </button>
+                            </div>
+                          </div>
                         </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => detailImageInputRef.current?.click()}
+                          className="w-full h-32 rounded-[3px] border border-dashed flex flex-col items-center justify-center gap-1.5 cursor-pointer transition-colors hover:bg-[var(--bg-row-hover)]"
+                          style={{
+                            borderColor: 'var(--border-strong)',
+                            backgroundColor: 'var(--bg-subtle)',
+                            color: 'var(--text-muted)',
+                          }}
+                        >
+                          <svg className="w-5 h-5 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+                            <rect x="3" y="5" width="18" height="14" rx="2" />
+                            <circle cx="8.5" cy="10" r="1.5" />
+                            <polyline points="21 15 16 10 5 19" />
+                          </svg>
+                          <span className="text-[12.5px] font-medium" style={{ color: 'var(--text-primary)' }}>
+                            Upload Foto
+                          </span>
+                        </button>
                       )}
                       <div>
                         <label className="block text-[12px] font-semibold mb-1.5">Lokasi</label>
@@ -2152,11 +2359,15 @@ export function PRN2WorkspaceApp({ initialNodes, initialLogs, initialStatus }: P
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                         <div>
                           <label className="block text-[12px] font-semibold mb-1.5">Model PLC / HMI</label>
-                          <input
-                            type="text"
+                          <AutocompleteInput
                             value={detailModal.cpuModel}
-                            onChange={(e) => setDetailModal({ ...detailModal, cpuModel: e.target.value })}
-                            className="ra-input w-full font-mono"
+                            onChange={(next) => setDetailModal({ ...detailModal, cpuModel: next })}
+                            options={getModelOptions(
+                              resolveBrand(detailModal.brandSelect, detailModal.customBrand),
+                              detailModal.equipClassId
+                            )}
+                            className="font-mono"
+                            emptyHint="Simpan ke katalog"
                           />
                         </div>
                         <div>
@@ -2173,19 +2384,26 @@ export function PRN2WorkspaceApp({ initialNodes, initialLogs, initialStatus }: P
                         <label className="block text-[12px] font-semibold mb-1.5">Software Pemrograman</label>
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                           <div className="sm:col-span-2">
-                            <input
-                              type="text"
+                            <AutocompleteInput
                               value={detailModal.software}
-                              onChange={(e) => setDetailModal({ ...detailModal, software: e.target.value })}
-                              className="ra-input w-full"
+                              onChange={(next) => setDetailModal({ ...detailModal, software: next })}
+                              options={getSoftwareOptions(
+                                resolveBrand(detailModal.brandSelect, detailModal.customBrand),
+                                detailModal.equipClassId
+                              )}
+                              emptyHint="Simpan ke katalog"
                             />
                           </div>
                           <div>
-                            <input
-                              type="text"
+                            <AutocompleteInput
                               value={detailModal.softwareVer}
-                              onChange={(e) => setDetailModal({ ...detailModal, softwareVer: e.target.value })}
-                              className="ra-input w-full font-mono"
+                              onChange={(next) => setDetailModal({ ...detailModal, softwareVer: next })}
+                              options={getSoftwareVersionOptions(
+                                resolveBrand(detailModal.brandSelect, detailModal.customBrand),
+                                detailModal.software
+                              )}
+                              className="font-mono"
+                              emptyHint="Versi baru"
                             />
                           </div>
                         </div>

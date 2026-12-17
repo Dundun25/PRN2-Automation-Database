@@ -107,3 +107,30 @@ export interface SystemStatus {
   driveConnected: boolean;
   mode: 'production' | 'demo';
 }
+
+export interface CatalogModelEntry {
+  brand: string;
+  equipType: string;
+  modelName: string;
+  usageCount: number;
+}
+
+export interface CatalogSoftwareEntry {
+  brand: string;
+  equipType: string;
+  softwareName: string;
+  usageCount: number;
+}
+
+export interface CatalogSoftwareVersionEntry {
+  brand: string;
+  softwareName: string;
+  version: string;
+  usageCount: number;
+}
+
+export interface EquipmentCatalog {
+  models: CatalogModelEntry[];
+  softwares: CatalogSoftwareEntry[];
+  softwareVersions: CatalogSoftwareVersionEntry[];
+}

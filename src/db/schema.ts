@@ -7,6 +7,7 @@ import {
   jsonb,
   bigint,
   index,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import type { ConfigBlockInstance, NodeDetail, PanelSpec } from '@/lib/domain/types';
 
@@ -114,3 +115,70 @@ export const users = pgTable('users', {
   active: integer('active').notNull().default(1),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
+
+// ============================================================================
+// SELF-GROWING BRAND CATALOG TABLES (PLC / HMI Models, Software & Versions)
+// Automatically populated whenever technicians add or edit equipment.
+// ============================================================================
+export const catalogModels = pgTable(
+  'catalog_models',
+  {
+    id: text('id').primaryKey(),
+    brand: text('brand').notNull(),
+    equipType: text('equip_type').notNull(), // 'PLC' | 'HMI'
+    modelName: text('model_name').notNull(),
+    usageCount: integer('usage_count').notNull().default(1),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_catalog_models_brand_type_name').on(
+      table.brand,
+      table.equipType,
+      table.modelName
+    ),
+    index('idx_catalog_models_brand').on(table.brand),
+  ]
+);
+
+export const catalogSoftwares = pgTable(
+  'catalog_softwares',
+  {
+    id: text('id').primaryKey(),
+    brand: text('brand').notNull(),
+    equipType: text('equip_type').notNull(), // 'PLC' | 'HMI'
+    softwareName: text('software_name').notNull(),
+    usageCount: integer('usage_count').notNull().default(1),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_catalog_softwares_brand_type_name').on(
+      table.brand,
+      table.equipType,
+      table.softwareName
+    ),
+    index('idx_catalog_softwares_brand').on(table.brand),
+  ]
+);
+
+export const catalogSoftwareVersions = pgTable(
+  'catalog_software_versions',
+  {
+    id: text('id').primaryKey(),
+    brand: text('brand').notNull(),
+    softwareName: text('software_name').notNull(),
+    version: text('version').notNull(),
+    usageCount: integer('usage_count').notNull().default(1),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_catalog_sw_versions_brand_sw_ver').on(
+      table.brand,
+      table.softwareName,
+      table.version
+    ),
+    index('idx_catalog_sw_versions_sw').on(table.brand, table.softwareName),
+  ]
+);
