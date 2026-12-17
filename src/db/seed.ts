@@ -1,7 +1,10 @@
+import { loadEnvConfig } from '@next/env';
 import { getDb, isDatabaseConfigured } from './index';
 import { activityLogs, assetClasses, nodes, nodeVersions } from './schema';
 import { createSeedActivityLogs, createSeedNodes } from './seed-data';
 import { assetClassRegistry } from '@/lib/domain/registry';
+
+loadEnvConfig(process.cwd());
 
 async function main() {
   if (!isDatabaseConfigured()) {
