@@ -919,6 +919,79 @@ export async function cancelCheckOutEquipment(
   return eqNode;
 }
 
+export interface AttachInitialFileInput {
+  fileName: string;
+  sizeBytes: number;
+  driveFileId: string | null;
+  driveWebViewLink: string | null;
+  sha256: string | null;
+  engineer?: string;
+}
+
+export async function attachInitialVersionFile(
+  nodeId: string,
+  input: AttachInitialFileInput
+): Promise<TreeNodeRecord | null> {
+  const all = await listAllNodes();
+  const eqNode = all.find((n) => n.id === nodeId && n.kind === 'equipment');
+  if (!eqNode) return null;
+
+  const finalFileName = input.fileName.trim() || eqNode.fileName || 'Program.prg';
+  const sizeBytes = Math.max(0, Number(input.sizeBytes || 0));
+  const targetVer = eqNode.versions?.[0];
+
+  eqNode.fileName = finalFileName;
+  if (targetVer) {
+    targetVer.fileName = finalFileName;
+    targetVer.sizeBytes = sizeBytes;
+    targetVer.sizeMB = +(sizeBytes / (1024 * 1024)).toFixed(2);
+    targetVer.driveFileId = input.driveFileId;
+    targetVer.driveWebViewLink = input.driveWebViewLink;
+    targetVer.sha256 = input.sha256;
+    targetVer.note = 'Initial program push (v1.0) uploaded to repository.';
+  }
+
+  if (!isDatabaseConfigured()) {
+    const storeNode = getDemoStore().nodes.find((n) => n.id === nodeId);
+    if (storeNode) {
+      storeNode.fileName = finalFileName;
+      if (storeNode.versions?.[0] && targetVer) {
+        Object.assign(storeNode.versions[0], targetVer);
+      }
+    }
+  } else {
+    const db = getDb();
+    await db
+      .update(nodes)
+      .set({ fileName: finalFileName, updatedAt: new Date() })
+      .where(eq(nodes.id, nodeId));
+
+    if (targetVer) {
+      await db
+        .update(nodeVersions)
+        .set({
+          fileName: finalFileName,
+          sizeBytes,
+          driveFileId: input.driveFileId,
+          driveWebViewLink: input.driveWebViewLink,
+          sha256: input.sha256,
+          note: 'Initial program push (v1.0) uploaded to repository.',
+        })
+        .where(eq(nodeVersions.id, targetVer.id));
+    }
+  }
+
+  await recordActivityLog(
+    'VERSION',
+    'Initial Push v1.0',
+    eqNode.name,
+    `Upload program awal ${finalFileName} (${(sizeBytes / (1024 * 1024)).toFixed(2)} MB).`,
+    input.engineer || 'Syahdan Hanif (Shift 1)'
+  );
+
+  return eqNode;
+}
+
 export interface CheckInVersionInput {
   version: string;
   fileName: string;

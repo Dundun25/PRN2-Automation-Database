@@ -129,6 +129,9 @@ export function PRN2WorkspaceApp({
     softwareVer: string;
     fileName: string;
     configBlocks: ConfigBlockInstance[];
+    initialFile: File | null;
+    uploading: boolean;
+    uploadPct: number;
   } | null>(null);
 
   const [detailModal, setDetailModal] = useState<{
@@ -449,6 +452,9 @@ export function PRN2WorkspaceApp({
       softwareVer: '',
       fileName: '',
       configBlocks: cls.createDefaultConfigBlocks(configBlockRegistry),
+      initialFile: null,
+      uploading: false,
+      uploadPct: 0,
     });
   };
 
@@ -472,6 +478,9 @@ export function PRN2WorkspaceApp({
         ...b,
         values: { ...(b.values || {}) },
       })),
+      initialFile: null,
+      uploading: false,
+      uploadPct: 0,
     });
   };
 
@@ -549,6 +558,7 @@ export function PRN2WorkspaceApp({
         equipModal.brandSelect === '__OTHER__'
           ? equipModal.customBrand.trim() || 'Lainnya'
           : equipModal.brandSelect;
+      const initialFile = equipModal.mode === 'create' ? equipModal.initialFile : null;
       const payload = {
         kind: 'equipment' as const,
         name: equipModal.name.trim(),
@@ -558,7 +568,7 @@ export function PRN2WorkspaceApp({
         cpuModel: equipModal.cpuModel.trim(),
         software: equipModal.software.trim(),
         softwareVer: equipModal.softwareVer.trim(),
-        fileName: equipModal.fileName.trim(),
+        fileName: equipModal.fileName.trim() || initialFile?.name || '',
         configBlocks: equipModal.configBlocks,
       };
       const res =
@@ -575,14 +585,47 @@ export function PRN2WorkspaceApp({
             });
       if (!res.ok) throw new Error('Gagal menyimpan equipment.');
       const data = await res.json();
+
+      // If an initial program file was selected, upload it directly to Google Drive & attach to v1.0
+      if (initialFile && data.node?.id) {
+        setEquipModal((prev) => (prev ? { ...prev, uploading: true, uploadPct: 8 } : null));
+        const uploadRes = await uploadFileDirectToDrive({
+          nodeId: data.node.id,
+          file: initialFile,
+          version: 'v1.0',
+          onProgress: (pct) => {
+            setEquipModal((prev) => (prev ? { ...prev, uploadPct: Math.round(pct) } : null));
+          },
+        });
+        const attachRes = await fetch(`/api/nodes/${data.node.id}/initial-version`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fileName: initialFile.name,
+            sizeBytes: uploadRes.sizeBytes,
+            driveFileId: uploadRes.driveFileId,
+            driveWebViewLink: uploadRes.driveWebViewLink,
+          }),
+        });
+        if (!attachRes.ok) {
+          throw new Error('Equipment tersimpan, tetapi gagal menyimpan metadata file program awal.');
+        }
+      }
+
       await refreshData();
       if (data.node?.id) {
         setSelectedNodeId(data.node.id);
         if (payload.parentId) setExpandedIds((prev) => ({ ...prev, [payload.parentId!]: true }));
       }
       setEquipModal(null);
-      addToast(`Equipment "${payload.name}" berhasil disimpan.`, 'success');
+      addToast(
+        initialFile
+          ? `Equipment "${payload.name}" & program awal v1.0 berhasil disimpan.`
+          : `Equipment "${payload.name}" berhasil disimpan.`,
+        'success'
+      );
     } catch (err) {
+      setEquipModal((prev) => (prev ? { ...prev, uploading: false } : null));
       addToast(err instanceof Error ? err.message : 'Terjadi kesalahan.', 'error');
     } finally {
       setBusy(false);
@@ -719,27 +762,22 @@ export function PRN2WorkspaceApp({
     const eq = nodeMap.get(checkInModal.nodeId);
     if (!eq) return;
 
+    if (!checkInModal.file) {
+      addToast('File program baru wajib dipilih sebelum Check-In.', 'error');
+      return;
+    }
+
     setCheckInModal((prev) => (prev ? { ...prev, uploading: true, uploadPct: 5 } : null));
     try {
-      let driveFileId: string | null = null;
-      let driveWebViewLink: string | null = null;
-      let sizeBytes = 0;
-      let finalFileName = eq.fileName || 'Program.prg';
-
-      if (checkInModal.file) {
-        finalFileName = checkInModal.file.name;
-        const uploadRes = await uploadFileDirectToDrive({
-          nodeId: eq.id,
-          file: checkInModal.file,
-          version: checkInModal.version,
-          onProgress: (pct) => {
-            setCheckInModal((prev) => (prev ? { ...prev, uploadPct: Math.round(pct) } : null));
-          },
-        });
-        driveFileId = uploadRes.driveFileId;
-        driveWebViewLink = uploadRes.driveWebViewLink;
-        sizeBytes = uploadRes.sizeBytes;
-      }
+      const finalFileName = checkInModal.file.name;
+      const uploadRes = await uploadFileDirectToDrive({
+        nodeId: eq.id,
+        file: checkInModal.file,
+        version: checkInModal.version,
+        onProgress: (pct) => {
+          setCheckInModal((prev) => (prev ? { ...prev, uploadPct: Math.round(pct) } : null));
+        },
+      });
 
       const res = await fetch(`/api/nodes/${eq.id}/checkin`, {
         method: 'POST',
@@ -747,14 +785,18 @@ export function PRN2WorkspaceApp({
         body: JSON.stringify({
           version: checkInModal.version,
           fileName: finalFileName,
-          sizeBytes,
-          driveFileId,
-          driveWebViewLink,
+          sizeBytes: uploadRes.sizeBytes,
+          hasFile: true,
+          driveFileId: uploadRes.driveFileId,
+          driveWebViewLink: uploadRes.driveWebViewLink,
           engineer: checkInModal.engineer,
           note: checkInModal.note,
         }),
       });
-      if (!res.ok) throw new Error('Check-In gagal.');
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errData.error || 'Check-In gagal.');
+      }
       await refreshData();
       setCheckInModal(null);
       addToast(`${eq.name} berhasil Check-In ke ${checkInModal.version}.`, 'success');
@@ -2100,6 +2142,47 @@ export function PRN2WorkspaceApp({
                       </div>
                     </div>
                   </div>
+                  {equipModal.mode === 'create' && (
+                    <div className="space-y-2">
+                      <label className="block text-[12px] font-semibold">
+                        File Program Awal <span className="font-normal" style={{ color: 'var(--text-muted)' }}>(Initial Push v1.0)</span>
+                      </label>
+                      <input
+                        type="file"
+                        disabled={equipModal.uploading}
+                        onChange={(e) => {
+                          const picked = e.target.files?.[0] || null;
+                          setEquipModal((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  initialFile: picked,
+                                  fileName:
+                                    picked && (!prev.fileName.trim() || prev.fileName === prev.initialFile?.name)
+                                      ? picked.name
+                                      : prev.fileName,
+                                }
+                              : null
+                          );
+                        }}
+                        className="ra-input w-full text-xs"
+                      />
+                      {equipModal.uploading && (
+                        <div className="space-y-1">
+                          <div className="flex justify-between text-xs font-mono">
+                            <span>Uploading v1.0...</span>
+                            <span>{equipModal.uploadPct}%</span>
+                          </div>
+                          <div className="w-full h-2 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--progress-track)' }}>
+                            <div
+                              className="h-full transition-all duration-150"
+                              style={{ backgroundColor: 'var(--steel-blue)', width: `${equipModal.uploadPct}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <ConfigBlocksEditor
@@ -2110,11 +2193,16 @@ export function PRN2WorkspaceApp({
               </div>
 
               <div className="px-6 py-3.5 border-t flex justify-end gap-2.5 flex-shrink-0" style={{ borderColor: 'var(--border-hairline)' }}>
-                <button type="button" onClick={() => setEquipModal(null)} className="btn-slate">
+                <button
+                  type="button"
+                  disabled={equipModal.uploading}
+                  onClick={() => setEquipModal(null)}
+                  className="btn-slate"
+                >
                   Batal
                 </button>
-                <button type="submit" disabled={busy} className="btn-crimson">
-                  Simpan
+                <button type="submit" disabled={busy || equipModal.uploading} className="btn-crimson">
+                  {equipModal.uploading ? 'Uploading...' : 'Simpan'}
                 </button>
               </div>
             </form>
@@ -2507,9 +2595,13 @@ export function PRN2WorkspaceApp({
               </div>
 
               <div>
-                <label className="block text-[12px] font-semibold mb-1.5">File Program (Direct Upload ke Google Drive)</label>
+                <label className="block text-[12px] font-semibold mb-1.5">
+                  File Program Baru <span style={{ color: 'var(--crimson)' }}>*</span>
+                </label>
                 <input
                   type="file"
+                  required
+                  disabled={checkInModal.uploading}
                   onChange={(e) => setCheckInModal({ ...checkInModal, file: e.target.files?.[0] || null })}
                   className="ra-input w-full text-xs"
                 />
@@ -2543,7 +2635,11 @@ export function PRN2WorkspaceApp({
 
               <div className="pt-3 border-t flex justify-end gap-2.5" style={{ borderColor: 'var(--border-hairline)' }}>
                 <button type="button" disabled={checkInModal.uploading} onClick={() => setCheckInModal(null)} className="btn-slate">Batal</button>
-                <button type="submit" disabled={checkInModal.uploading} className="btn-crimson">
+                <button
+                  type="submit"
+                  disabled={checkInModal.uploading || !checkInModal.file}
+                  className="btn-crimson disabled:opacity-50 disabled:cursor-not-allowed"
+                >
                   {checkInModal.uploading ? 'Uploading...' : 'Upload & Check-In'}
                 </button>
               </div>

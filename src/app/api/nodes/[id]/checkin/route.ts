@@ -12,6 +12,7 @@ export async function POST(
       version: string;
       fileName: string;
       sizeBytes?: number;
+      hasFile?: boolean;
       driveFileId?: string | null;
       driveWebViewLink?: string | null;
       engineer?: string;
@@ -21,6 +22,20 @@ export async function POST(
     if (!body.version?.trim() || !body.note?.trim()) {
       return NextResponse.json(
         { error: 'Versi baru dan catatan perubahan wajib diisi.' },
+        { status: 400 }
+      );
+    }
+
+    if (isDriveConfigured() && !body.driveFileId) {
+      return NextResponse.json(
+        { error: 'File program baru wajib di-upload sebelum Check-In.' },
+        { status: 400 }
+      );
+    }
+
+    if (!isDriveConfigured() && !body.hasFile && !body.driveFileId && !Number(body.sizeBytes || 0)) {
+      return NextResponse.json(
+        { error: 'File program baru wajib dipilih sebelum Check-In.' },
         { status: 400 }
       );
     }
