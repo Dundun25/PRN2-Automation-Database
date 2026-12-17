@@ -1,10 +1,21 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import {
+  canCancelCheckOut,
+  canCreateOrEditNode,
+  canManageUsers,
+  canMoveOrDeleteNode,
+  canRestoreVersion,
+  formatActorLabel,
+  getRoleLabel,
+  type SessionUser,
+  type UserRecord,
+} from '@/lib/auth/rbac';
 import {
   assetClassRegistry,
   configBlockRegistry,
-  ENGINEERS_LIST,
   EQUIPMENT_BRAND_OPTIONS,
   getNextVersionString,
   isPanelNode,
@@ -24,8 +35,11 @@ import { AutocompleteInput, type AutocompleteOption } from './AutocompleteInput'
 import { ConfigBlocksDisplay } from './ConfigBlocksDisplay';
 import { ConfigBlocksEditor } from './ConfigBlocksEditor';
 import { EquipIcon, FolderSymbolIcon, WingsLogo } from './Icons';
+import { UserManagementPanel } from './UserManagementPanel';
 
 interface Props {
+  currentUser: SessionUser;
+  initialUsers: UserRecord[];
   initialNodes: TreeNodeRecord[];
   initialLogs: ActivityLogRecord[];
   initialCatalog: EquipmentCatalog;
@@ -36,6 +50,13 @@ interface ToastItem {
   id: string;
   message: string;
   type: 'info' | 'success' | 'error';
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
 function compressImageToDataUrl(file: File, maxWidth = 960, quality = 0.8): Promise<string> {
@@ -72,15 +93,25 @@ function compressImageToDataUrl(file: File, maxWidth = 960, quality = 0.8): Prom
 }
 
 export function PRN2WorkspaceApp({
+  currentUser,
+  initialUsers,
   initialNodes,
   initialLogs,
   initialCatalog,
   initialStatus,
 }: Props) {
+  const router = useRouter();
   const [nodes, setNodes] = useState<TreeNodeRecord[]>(initialNodes);
   const [logs, setLogs] = useState<ActivityLogRecord[]>(initialLogs);
+  const [usersList, setUsersList] = useState<UserRecord[]>(initialUsers);
   const [catalog, setCatalog] = useState<EquipmentCatalog>(initialCatalog);
   const [status, setStatus] = useState<SystemStatus>(initialStatus);
+
+  const allowEdit = canCreateOrEditNode(currentUser.role);
+  const allowMoveDelete = canMoveOrDeleteNode(currentUser.role);
+  const allowRestore = canRestoreVersion(currentUser.role);
+  const allowManageUsers = canManageUsers(currentUser.role);
+  const actorLabel = formatActorLabel(currentUser);
 
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(
     initialNodes.find((n) => n.kind === 'equipment')?.id || null
@@ -93,7 +124,7 @@ export function PRN2WorkspaceApp({
     return map;
   });
 
-  const [activeTab, setActiveTab] = useState<'repo' | 'log'>('repo');
+  const [activeTab, setActiveTab] = useState<'repo' | 'log' | 'users'>('repo');
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [treeSearch, setTreeSearch] = useState('');
   const [logFilter, setLogFilter] = useState<'ALL' | ActivityCategory>('ALL');
@@ -101,6 +132,12 @@ export function PRN2WorkspaceApp({
   const [sidebarWidth, setSidebarWidth] = useState(324);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [passwordModal, setPasswordModal] = useState<{
+    currentPassword: string;
+    newPassword: string;
+    confirmPassword: string;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
@@ -191,12 +228,58 @@ export function PRN2WorkspaceApp({
 
   const refreshData = async () => {
     const res = await fetch('/api/bootstrap', { cache: 'no-store' });
+    if (res.status === 401) {
+      router.replace('/login');
+      return;
+    }
     if (!res.ok) return;
     const data = await res.json();
     setNodes(data.nodes || []);
     setLogs(data.logs || []);
     if (data.catalog) setCatalog(data.catalog);
     if (data.status) setStatus(data.status);
+  };
+
+  const refreshUsers = async () => {
+    if (!allowManageUsers) return;
+    const res = await fetch('/api/users', { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = (await res.json()) as { users?: UserRecord[] };
+    setUsersList(data.users || []);
+  };
+
+  const handleLogout = async () => {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    router.replace('/login');
+    router.refresh();
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!passwordModal) return;
+    if (passwordModal.newPassword !== passwordModal.confirmPassword) {
+      addToast('Konfirmasi password baru tidak cocok.', 'error');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch('/api/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          currentPassword: passwordModal.currentPassword,
+          newPassword: passwordModal.newPassword,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(data.error || 'Gagal mengubah password.');
+      setPasswordModal(null);
+      addToast('Password berhasil diubah.', 'success');
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Gagal mengubah password.', 'error');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const resolveBrand = (brandSelect: string, customBrand: string) =>
@@ -922,7 +1005,13 @@ export function PRN2WorkspaceApp({
   const allFolders = useMemo(() => nodes.filter((n) => n.kind === 'folder'), [nodes]);
 
   return (
-    <div className="h-screen flex flex-col overflow-hidden" onClick={() => setHeaderMenuOpen(false)}>
+    <div
+      className="h-screen flex flex-col overflow-hidden"
+      onClick={() => {
+        setHeaderMenuOpen(false);
+        setProfileMenuOpen(false);
+      }}
+    >
       {/* 3px Crimson Accent Bar */}
       <div style={{ backgroundColor: 'var(--crimson)' }} className="h-[3px] w-full flex-shrink-0" />
 
@@ -985,6 +1074,28 @@ export function PRN2WorkspaceApp({
                 {logs.length}
               </span>
             </button>
+            {allowManageUsers && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('users');
+                  void refreshUsers();
+                }}
+                className={`top-tab ${activeTab === 'users' ? 'active' : ''}`}
+              >
+                <span>Users</span>
+                <span
+                  style={{
+                    backgroundColor: 'var(--bg-subtle)',
+                    color: 'var(--text-muted)',
+                    border: '1px solid var(--border-hairline)',
+                  }}
+                  className="font-mono text-[11px] px-1.5 rounded-[2px]"
+                >
+                  {usersList.length}
+                </span>
+              </button>
+            )}
           </nav>
         </div>
 
@@ -1014,21 +1125,78 @@ export function PRN2WorkspaceApp({
           </button>
 
           <div
-            className="hidden sm:flex items-center gap-2 pl-2.5 border-l"
+            className="relative pl-2.5 border-l"
             style={{ borderColor: 'var(--border-hairline)' }}
+            onClick={(e) => e.stopPropagation()}
           >
-            <div
-              style={{ border: '1.5px solid var(--crimson)', color: 'var(--crimson)' }}
-              className="w-7 h-7 rounded-full flex items-center justify-center font-bold text-[11px]"
+            <button
+              type="button"
+              onClick={() => setProfileMenuOpen((v) => !v)}
+              className="flex items-center gap-2 bg-transparent border-none cursor-pointer text-left p-0"
             >
-              SH
-            </div>
-            <div className="leading-tight text-xs">
-              <div className="font-semibold">Syahdan Hanif</div>
-              <div style={{ color: 'var(--text-muted)' }} className="text-[10.5px]">
-                Automation Eng • Shift 1
+              <div
+                style={{ border: '1.5px solid var(--crimson)', color: 'var(--crimson)' }}
+                className="w-7 h-7 rounded-full flex items-center justify-center font-bold text-[11px]"
+              >
+                {getInitials(currentUser.displayName)}
               </div>
-            </div>
+              <div className="hidden sm:block leading-tight text-xs">
+                <div className="font-semibold">{currentUser.displayName}</div>
+                <div style={{ color: 'var(--text-muted)' }} className="text-[10.5px]">
+                  {getRoleLabel(currentUser.role)} • {currentUser.shift}
+                </div>
+              </div>
+            </button>
+
+            {profileMenuOpen && (
+              <div className="header-dropdown right-0 mt-2">
+                <div
+                  className="px-3 py-2 border-b text-[11.5px]"
+                  style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
+                >
+                  <div className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+                    {currentUser.displayName}
+                  </div>
+                  <div className="font-mono text-[11px]">
+                    @{currentUser.username} • {getRoleLabel(currentUser.role)}
+                  </div>
+                </div>
+                {allowManageUsers && (
+                  <button
+                    type="button"
+                    className="ctx-item md:hidden"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      setActiveTab('users');
+                      void refreshUsers();
+                    }}
+                  >
+                    <span>User Management</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="ctx-item"
+                  onClick={() => {
+                    setProfileMenuOpen(false);
+                    setPasswordModal({ currentPassword: '', newPassword: '', confirmPassword: '' });
+                  }}
+                >
+                  <span>Ganti Password</span>
+                </button>
+                <div className="my-1 border-t" style={{ borderColor: 'var(--border-hairline)' }} />
+                <button
+                  type="button"
+                  className="ctx-item danger"
+                  onClick={() => {
+                    setProfileMenuOpen(false);
+                    void handleLogout();
+                  }}
+                >
+                  <span>Logout</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </header>
@@ -1060,20 +1228,24 @@ export function PRN2WorkspaceApp({
                     Plant Explorer
                   </span>
                   <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => openCreateFolder()}
-                      className="navy-toolbar-btn"
-                    >
-                      + Item
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openCreateEquipment()}
-                      className="navy-toolbar-btn crimson"
-                    >
-                      + PLC/HMI
-                    </button>
+                    {allowEdit && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => openCreateFolder()}
+                          className="navy-toolbar-btn"
+                        >
+                          + Item
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openCreateEquipment()}
+                          className="navy-toolbar-btn crimson"
+                        >
+                          + PLC/HMI
+                        </button>
+                      </>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -1186,14 +1358,16 @@ export function PRN2WorkspaceApp({
                         </div>
                         <h1 className="text-[19px] font-semibold tracking-tight mt-0.5">Automation Repository</h1>
                       </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button type="button" onClick={() => openCreateFolder(null)} className="btn-outline">
-                          + Area / Item
-                        </button>
-                        <button type="button" onClick={() => openCreateEquipment()} className="btn-crimson">
-                          + PLC / HMI
-                        </button>
-                      </div>
+                      {allowEdit && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button type="button" onClick={() => openCreateFolder(null)} className="btn-outline">
+                            + Area / Item
+                          </button>
+                          <button type="button" onClick={() => openCreateEquipment()} className="btn-crimson">
+                            + PLC / HMI
+                          </button>
+                        </div>
+                      )}
                     </section>
 
                     <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -1340,64 +1514,72 @@ export function PRN2WorkspaceApp({
                           >
                             Detail{isPanelNode(selectedNode) ? ' & Spec' : ''}
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => openCreateFolder(selectedNode.id)}
-                            className="btn-outline"
-                          >
-                            + Sub-Item
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openCreateEquipment(selectedNode.id)}
-                            className="btn-crimson"
-                          >
-                            + PLC / HMI
-                          </button>
-                          <div className="relative" onClick={(e) => e.stopPropagation()}>
-                            <button
-                              type="button"
-                              onClick={() => setHeaderMenuOpen((v) => !v)}
-                              className="btn-outline !w-8 !px-0"
-                            >
-                              ⋮
-                            </button>
-                            {headerMenuOpen && (
-                              <div className="header-dropdown">
+                          {allowEdit && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => openCreateFolder(selectedNode.id)}
+                                className="btn-outline"
+                              >
+                                + Sub-Item
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openCreateEquipment(selectedNode.id)}
+                                className="btn-crimson"
+                              >
+                                + PLC / HMI
+                              </button>
+                              <div className="relative" onClick={(e) => e.stopPropagation()}>
                                 <button
                                   type="button"
-                                  className="ctx-item"
-                                  onClick={() => {
-                                    setHeaderMenuOpen(false);
-                                    openEditFolder(selectedNode);
-                                  }}
+                                  onClick={() => setHeaderMenuOpen((v) => !v)}
+                                  className="btn-outline !w-8 !px-0"
                                 >
-                                  <span>Edit Item</span>
+                                  ⋮
                                 </button>
-                                <button
-                                  type="button"
-                                  className="ctx-item"
-                                  onClick={() => {
-                                    setHeaderMenuOpen(false);
-                                    setMoveModal({ nodeId: selectedNode.id, parentId: selectedNode.parentId || '' });
-                                  }}
-                                >
-                                  <span>Pindahkan</span>
-                                </button>
-                                <div className="my-1 border-t" style={{ borderColor: 'var(--border-hairline)' }} />
-                                <button
-                                  type="button"
-                                  className="ctx-item danger"
-                                  onClick={() => {
-                                    setHeaderMenuOpen(false);
-                                    setDeleteModal({ nodeId: selectedNode.id });
-                                  }}
-                                >
-                                  <span>Hapus</span>
-                                </button>
+                                {headerMenuOpen && (
+                                  <div className="header-dropdown">
+                                    <button
+                                      type="button"
+                                      className="ctx-item"
+                                      onClick={() => {
+                                        setHeaderMenuOpen(false);
+                                        openEditFolder(selectedNode);
+                                      }}
+                                    >
+                                      <span>Edit Item</span>
+                                    </button>
+                                    {allowMoveDelete && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          className="ctx-item"
+                                          onClick={() => {
+                                            setHeaderMenuOpen(false);
+                                            setMoveModal({ nodeId: selectedNode.id, parentId: selectedNode.parentId || '' });
+                                          }}
+                                        >
+                                          <span>Pindahkan</span>
+                                        </button>
+                                        <div className="my-1 border-t" style={{ borderColor: 'var(--border-hairline)' }} />
+                                        <button
+                                          type="button"
+                                          className="ctx-item danger"
+                                          onClick={() => {
+                                            setHeaderMenuOpen(false);
+                                            setDeleteModal({ nodeId: selectedNode.id });
+                                          }}
+                                        >
+                                          <span>Hapus</span>
+                                        </button>
+                                      </>
+                                    )}
+                                  </div>
+                                )}
                               </div>
-                            )}
-                          </div>
+                            </>
+                          )}
                         </div>
                       </div>
 
@@ -1436,13 +1618,15 @@ export function PRN2WorkspaceApp({
                       <section className="ra-card overflow-hidden">
                         <div className="px-5 py-3 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-hairline)' }}>
                           <span className="text-[13.5px] font-semibold">Konfigurasi Panel</span>
-                          <button
-                            type="button"
-                            onClick={() => openDetail(selectedNode, 'specific')}
-                            className="ra-link text-[12px]"
-                          >
-                            Edit
-                          </button>
+                          {allowEdit && (
+                            <button
+                              type="button"
+                              onClick={() => openDetail(selectedNode, 'specific')}
+                              className="ra-link text-[12px]"
+                            >
+                              Edit
+                            </button>
+                          )}
                         </div>
                         <ConfigBlocksDisplay blocks={selectedNode.configBlocks} />
                       </section>
@@ -1577,60 +1761,66 @@ export function PRN2WorkspaceApp({
                             </div>
                           </div>
 
-                          <div className="relative flex-shrink-0" onClick={(e) => e.stopPropagation()}>
-                            <button
-                              type="button"
-                              onClick={() => setHeaderMenuOpen((v) => !v)}
-                              className="btn-outline !w-8 !px-0"
-                            >
-                              ⋮
-                            </button>
-                            {headerMenuOpen && (
-                              <div className="header-dropdown">
-                                <button
-                                  type="button"
-                                  className="ctx-item"
-                                  onClick={() => {
-                                    setHeaderMenuOpen(false);
-                                    openEditEquipment(selectedNode);
-                                  }}
-                                >
-                                  <span>Edit Equipment</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  className="ctx-item"
-                                  onClick={() => {
-                                    setHeaderMenuOpen(false);
-                                    openDetail(selectedNode, 'specific');
-                                  }}
-                                >
-                                  <span>Konfigurasi</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  className="ctx-item"
-                                  onClick={() => {
-                                    setHeaderMenuOpen(false);
-                                    setMoveModal({ nodeId: selectedNode.id, parentId: selectedNode.parentId || '' });
-                                  }}
-                                >
-                                  <span>Pindahkan</span>
-                                </button>
-                                <div className="my-1 border-t" style={{ borderColor: 'var(--border-hairline)' }} />
-                                <button
-                                  type="button"
-                                  className="ctx-item danger"
-                                  onClick={() => {
-                                    setHeaderMenuOpen(false);
-                                    setDeleteModal({ nodeId: selectedNode.id });
-                                  }}
-                                >
-                                  <span>Hapus</span>
-                                </button>
-                              </div>
-                            )}
-                          </div>
+                          {allowEdit && (
+                            <div className="relative flex-shrink-0" onClick={(e) => e.stopPropagation()}>
+                              <button
+                                type="button"
+                                onClick={() => setHeaderMenuOpen((v) => !v)}
+                                className="btn-outline !w-8 !px-0"
+                              >
+                                ⋮
+                              </button>
+                              {headerMenuOpen && (
+                                <div className="header-dropdown">
+                                  <button
+                                    type="button"
+                                    className="ctx-item"
+                                    onClick={() => {
+                                      setHeaderMenuOpen(false);
+                                      openEditEquipment(selectedNode);
+                                    }}
+                                  >
+                                    <span>Edit Equipment</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="ctx-item"
+                                    onClick={() => {
+                                      setHeaderMenuOpen(false);
+                                      openDetail(selectedNode, 'specific');
+                                    }}
+                                  >
+                                    <span>Konfigurasi</span>
+                                  </button>
+                                  {allowMoveDelete && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        className="ctx-item"
+                                        onClick={() => {
+                                          setHeaderMenuOpen(false);
+                                          setMoveModal({ nodeId: selectedNode.id, parentId: selectedNode.parentId || '' });
+                                        }}
+                                      >
+                                        <span>Pindahkan</span>
+                                      </button>
+                                      <div className="my-1 border-t" style={{ borderColor: 'var(--border-hairline)' }} />
+                                      <button
+                                        type="button"
+                                        className="ctx-item danger"
+                                        onClick={() => {
+                                          setHeaderMenuOpen(false);
+                                          setDeleteModal({ nodeId: selectedNode.id });
+                                        }}
+                                      >
+                                        <span>Hapus</span>
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
@@ -1645,40 +1835,45 @@ export function PRN2WorkspaceApp({
                           )}
 
                           {selectedNode.status === 'checked_out' ? (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setCheckInModal({
-                                    nodeId: selectedNode.id,
-                                    version: getNextVersionString(selectedNode.currentVersion),
-                                    engineer: selectedNode.checkedOutBy || ENGINEERS_LIST[0],
-                                    note: selectedNode.checkedOutNote || '',
-                                    file: null,
-                                    uploadPct: 0,
-                                    uploading: false,
-                                  })
-                                }
-                                className="btn-crimson"
-                              >
-                                Check-In
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => handleCancelCheckOut(selectedNode.id)}
-                                className="btn-outline"
-                              >
-                                Batalkan Lock
-                              </button>
-                            </>
+                            canCancelCheckOut(currentUser, selectedNode.checkedOutBy) && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCheckInModal({
+                                      nodeId: selectedNode.id,
+                                      version: getNextVersionString(selectedNode.currentVersion),
+                                      engineer: actorLabel,
+                                      note: selectedNode.checkedOutNote || '',
+                                      file: null,
+                                      uploadPct: 0,
+                                      uploading: false,
+                                    })
+                                  }
+                                  className="btn-crimson"
+                                >
+                                  Check-In
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleCancelCheckOut(selectedNode.id)}
+                                  className="btn-outline"
+                                >
+                                  {currentUser.role === 'admin' &&
+                                  selectedNode.checkedOutBy?.toLowerCase() !== actorLabel.toLowerCase()
+                                    ? 'Force Unlock'
+                                    : 'Batalkan Lock'}
+                                </button>
+                              </>
+                            )
                           ) : (
                             <button
                               type="button"
                               onClick={() =>
                                 setCheckOutModal({
                                   nodeId: selectedNode.id,
-                                  engineer: ENGINEERS_LIST[0],
+                                  engineer: actorLabel,
                                   note: '',
                                 })
                               }
@@ -1753,13 +1948,15 @@ export function PRN2WorkspaceApp({
                     <section className="ra-card overflow-hidden">
                       <div className="px-5 py-3 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-hairline)' }}>
                         <span className="text-[13.5px] font-semibold">Konfigurasi</span>
-                        <button
-                          type="button"
-                          onClick={() => openDetail(selectedNode, 'specific')}
-                          className="ra-link text-[12px]"
-                        >
-                          Edit
-                        </button>
+                        {allowEdit && (
+                          <button
+                            type="button"
+                            onClick={() => openDetail(selectedNode, 'specific')}
+                            className="ra-link text-[12px]"
+                          >
+                            Edit
+                          </button>
+                        )}
                       </div>
                       <ConfigBlocksDisplay blocks={selectedNode.configBlocks || []} />
                     </section>
@@ -1778,7 +1975,7 @@ export function PRN2WorkspaceApp({
                             <tr className="border-b text-[11px] font-semibold uppercase tracking-wider" style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}>
                               <th className="py-2.5 px-5 w-28">Versi</th>
                               <th className="py-2.5 px-4 w-44">Waktu</th>
-                              <th className="py-2.5 px-4 w-44">Engineer</th>
+                              <th className="py-2.5 px-4 w-44">User</th>
                               <th className="py-2.5 px-4">Catatan / Work Order</th>
                               <th className="py-2.5 px-4 w-24">Ukuran</th>
                               <th className="py-2.5 px-5 w-36 text-right">Aksi</th>
@@ -1813,7 +2010,7 @@ export function PRN2WorkspaceApp({
                                     <button type="button" onClick={() => triggerDownload(v.id)} className="ra-link text-xs">
                                       Download
                                     </button>
-                                    {idx > 0 && (
+                                    {idx > 0 && allowRestore && (
                                       <button
                                         type="button"
                                         onClick={() =>
@@ -1837,6 +2034,13 @@ export function PRN2WorkspaceApp({
               </div>
             </div>
           </div>
+        ) : activeTab === 'users' && allowManageUsers ? (
+          <UserManagementPanel
+            currentUser={currentUser}
+            users={usersList}
+            onRefresh={refreshUsers}
+            onToast={addToast}
+          />
         ) : (
           /* ACTIVITY LOG VIEW */
           <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-7">
@@ -2272,35 +2476,37 @@ export function PRN2WorkspaceApp({
                               onClick={() => setLightboxImg({ src: detailModal.image, caption: node.name })}
                               className="w-full h-full object-cover cursor-zoom-in"
                             />
-                            <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => detailImageInputRef.current?.click()}
-                                className="h-7 px-2.5 text-[11.5px] font-semibold rounded-[3px] border shadow-sm cursor-pointer"
-                                style={{
-                                  backgroundColor: 'var(--bg-surface)',
-                                  color: 'var(--text-primary)',
-                                  borderColor: 'var(--border-strong)',
-                                }}
-                              >
-                                Ganti Foto
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setDetailModal({ ...detailModal, image: '' })}
-                                className="h-7 px-2 text-[11.5px] font-semibold rounded-[3px] border shadow-sm cursor-pointer"
-                                style={{
-                                  backgroundColor: 'var(--bg-surface)',
-                                  color: 'var(--crimson)',
-                                  borderColor: 'var(--border-strong)',
-                                }}
-                              >
-                                Hapus
-                              </button>
-                            </div>
+                            {allowEdit && (
+                              <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => detailImageInputRef.current?.click()}
+                                  className="h-7 px-2.5 text-[11.5px] font-semibold rounded-[3px] border shadow-sm cursor-pointer"
+                                  style={{
+                                    backgroundColor: 'var(--bg-surface)',
+                                    color: 'var(--text-primary)',
+                                    borderColor: 'var(--border-strong)',
+                                  }}
+                                >
+                                  Ganti Foto
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDetailModal({ ...detailModal, image: '' })}
+                                  className="h-7 px-2 text-[11.5px] font-semibold rounded-[3px] border shadow-sm cursor-pointer"
+                                  style={{
+                                    backgroundColor: 'var(--bg-surface)',
+                                    color: 'var(--crimson)',
+                                    borderColor: 'var(--border-strong)',
+                                  }}
+                                >
+                                  Hapus
+                                </button>
+                              </div>
+                            )}
                           </div>
                         </div>
-                      ) : (
+                      ) : allowEdit ? (
                         <button
                           type="button"
                           onClick={() => detailImageInputRef.current?.click()}
@@ -2320,7 +2526,7 @@ export function PRN2WorkspaceApp({
                             Upload Foto
                           </span>
                         </button>
-                      )}
+                      ) : null}
                       <div>
                         <label className="block text-[12px] font-semibold mb-1.5">Lokasi</label>
                         <input
@@ -2509,9 +2715,11 @@ export function PRN2WorkspaceApp({
                   <button type="button" onClick={() => setDetailModal(null)} className="btn-slate">
                     Tutup
                   </button>
-                  <button type="submit" disabled={busy} className="btn-crimson">
-                    Simpan Detail
-                  </button>
+                  {allowEdit && (
+                    <button type="submit" disabled={busy} className="btn-crimson">
+                      Simpan Detail
+                    </button>
+                  )}
                 </div>
               </form>
             </div>
@@ -2529,16 +2737,14 @@ export function PRN2WorkspaceApp({
             </div>
             <form onSubmit={handleCheckOutSubmit} className="p-6 space-y-4">
               <div>
-                <label className="block text-[12px] font-semibold mb-1.5">Engineer</label>
-                <select
-                  value={checkOutModal.engineer}
-                  onChange={(e) => setCheckOutModal({ ...checkOutModal, engineer: e.target.value })}
-                  className="ra-input w-full"
+                <label className="block text-[12px] font-semibold mb-1.5">User</label>
+                <div
+                  className="ra-input w-full flex items-center justify-between"
+                  style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
                 >
-                  {ENGINEERS_LIST.map((eng) => (
-                    <option key={eng} value={eng}>{eng}</option>
-                  ))}
-                </select>
+                  <span>{actorLabel}</span>
+                  <span className="font-mono text-[11px]">{getRoleLabel(currentUser.role)}</span>
+                </div>
               </div>
               <div>
                 <label className="block text-[12px] font-semibold mb-1.5">Work Order / Tujuan Modifikasi</label>
@@ -2581,16 +2787,13 @@ export function PRN2WorkspaceApp({
                   />
                 </div>
                 <div>
-                  <label className="block text-[12px] font-semibold mb-1.5">Engineer</label>
-                  <select
-                    value={checkInModal.engineer}
-                    onChange={(e) => setCheckInModal({ ...checkInModal, engineer: e.target.value })}
-                    className="ra-input w-full"
+                  <label className="block text-[12px] font-semibold mb-1.5">User</label>
+                  <div
+                    className="ra-input w-full flex items-center truncate"
+                    style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
                   >
-                    {ENGINEERS_LIST.map((eng) => (
-                      <option key={eng} value={eng}>{eng}</option>
-                    ))}
-                  </select>
+                    {actorLabel}
+                  </div>
                 </div>
               </div>
 
@@ -2723,6 +2926,57 @@ export function PRN2WorkspaceApp({
                 <button type="button" disabled={busy} onClick={handleDeleteConfirm} className="btn-crimson">Hapus</button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CHANGE PASSWORD */}
+      {passwordModal && (
+        <div className="fixed inset-0 bg-black/55 z-50 flex items-center justify-center p-4">
+          <div className="ra-card w-full max-w-[420px] overflow-hidden">
+            <div className="px-6 py-4 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-hairline)' }}>
+              <h3 className="text-[17px] font-semibold" style={{ color: 'var(--crimson)' }}>Ganti Password</h3>
+              <button type="button" onClick={() => setPasswordModal(null)} className="btn-outline !h-7 !w-7 !p-0 !border-transparent">✕</button>
+            </div>
+            <form onSubmit={handleChangePassword} className="p-6 space-y-4">
+              <div>
+                <label className="block text-[12px] font-semibold mb-1.5">Password Saat Ini</label>
+                <input
+                  type="password"
+                  required
+                  value={passwordModal.currentPassword}
+                  onChange={(e) => setPasswordModal({ ...passwordModal, currentPassword: e.target.value })}
+                  className="ra-input w-full"
+                />
+              </div>
+              <div>
+                <label className="block text-[12px] font-semibold mb-1.5">Password Baru</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={passwordModal.newPassword}
+                  onChange={(e) => setPasswordModal({ ...passwordModal, newPassword: e.target.value })}
+                  placeholder="Minimal 6 karakter"
+                  className="ra-input w-full"
+                />
+              </div>
+              <div>
+                <label className="block text-[12px] font-semibold mb-1.5">Konfirmasi Password Baru</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={passwordModal.confirmPassword}
+                  onChange={(e) => setPasswordModal({ ...passwordModal, confirmPassword: e.target.value })}
+                  className="ra-input w-full"
+                />
+              </div>
+              <div className="pt-3 border-t flex justify-end gap-2.5" style={{ borderColor: 'var(--border-hairline)' }}>
+                <button type="button" onClick={() => setPasswordModal(null)} className="btn-slate">Batal</button>
+                <button type="submit" disabled={busy} className="btn-crimson">Simpan Password</button>
+              </div>
+            </form>
           </div>
         </div>
       )}

@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { canCreateOrEditNode, formatActorLabel } from '@/lib/auth/rbac';
+import { getSessionUser } from '@/lib/auth/session';
 import { getDriveFileMetadata, isDriveConfigured } from '@/lib/gdrive/client';
 import { attachInitialVersionFile } from '@/lib/store/repository';
 
@@ -7,13 +9,21 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    const user = await getSessionUser();
+    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (!canCreateOrEditNode(user.role)) {
+      return NextResponse.json(
+        { error: 'Akses ditolak. Hanya Engineer atau Admin yang dapat mengunggah program awal.' },
+        { status: 403 }
+      );
+    }
+
     const { id } = await context.params;
     const body = (await request.json()) as {
       fileName: string;
       sizeBytes?: number;
       driveFileId?: string | null;
       driveWebViewLink?: string | null;
-      engineer?: string;
     };
 
     if (!body.fileName?.trim()) {
@@ -42,7 +52,7 @@ export async function POST(
       driveFileId,
       driveWebViewLink,
       sha256,
-      engineer: body.engineer || 'Syahdan Hanif (Shift 1)',
+      engineer: formatActorLabel(user),
     });
 
     if (!updated) {

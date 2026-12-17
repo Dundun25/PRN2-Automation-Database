@@ -1,19 +1,36 @@
 import { NextResponse } from 'next/server';
-import { cancelCheckOutEquipment, checkOutEquipment } from '@/lib/store/repository';
+import {
+  canCancelCheckOut,
+  canCheckOutIn,
+  formatActorLabel,
+} from '@/lib/auth/rbac';
+import { getSessionUser } from '@/lib/auth/session';
+import {
+  cancelCheckOutEquipment,
+  checkOutEquipment,
+  listAllNodes,
+} from '@/lib/store/repository';
 
 export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    const user = await getSessionUser();
+    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (!canCheckOutIn(user.role)) {
+      return NextResponse.json({ error: 'Akses ditolak.' }, { status: 403 });
+    }
+
     const { id } = await context.params;
-    const body = (await request.json()) as { engineer?: string; note?: string };
-    const engineer = (body.engineer || 'Syahdan Hanif (Shift 1)').trim();
+    const body = (await request.json()) as { note?: string };
     const note = (body.note || '').trim();
     if (!note) {
       return NextResponse.json({ error: 'Catatan Work Order wajib diisi.' }, { status: 400 });
     }
-    const updated = await checkOutEquipment(id, engineer, note);
+
+    const actor = formatActorLabel(user);
+    const updated = await checkOutEquipment(id, actor, note);
     if (!updated) {
       return NextResponse.json({ error: 'Equipment tidak ditemukan.' }, { status: 404 });
     }
@@ -32,8 +49,27 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    const user = await getSessionUser();
+    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
     const { id } = await context.params;
-    const updated = await cancelCheckOutEquipment(id);
+    const all = await listAllNodes();
+    const existing = all.find((n) => n.id === id && n.kind === 'equipment');
+    if (!existing) {
+      return NextResponse.json({ error: 'Equipment tidak ditemukan.' }, { status: 404 });
+    }
+
+    if (!canCancelCheckOut(user, existing.checkedOutBy)) {
+      return NextResponse.json(
+        {
+          error:
+            'Anda hanya dapat membatalkan Check-Out milik sendiri. Hubungi Admin untuk Force Unlock.',
+        },
+        { status: 403 }
+      );
+    }
+
+    const updated = await cancelCheckOutEquipment(id, formatActorLabel(user));
     if (!updated) {
       return NextResponse.json({ error: 'Equipment tidak ditemukan.' }, { status: 404 });
     }

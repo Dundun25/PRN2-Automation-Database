@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { formatActorLabel } from '@/lib/auth/rbac';
+import { getSessionUser } from '@/lib/auth/session';
 import { fetchDriveFileStream, isDriveConfigured } from '@/lib/gdrive/client';
 import { findVersionById, recordActivityLog } from '@/lib/store/repository';
 
@@ -7,6 +9,9 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    const user = await getSessionUser();
+    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
     const { id } = await context.params;
     const found = await findVersionById(id);
     if (!found) {
@@ -19,7 +24,8 @@ export async function GET(
       'DOWNLOAD',
       'Download Backup',
       node.name,
-      `Mengunduh ${version.fileName} (${version.version} • ${version.sizeMB.toFixed(1)} MB)`
+      `Mengunduh ${version.fileName} (${version.version} • ${version.sizeMB.toFixed(1)} MB)`,
+      formatActorLabel(user)
     );
 
     // If stored in Google Drive and Drive is configured, stream directly from Google Drive

@@ -1,13 +1,41 @@
 import { NextResponse } from 'next/server';
+import {
+  canCancelCheckOut,
+  canCheckOutIn,
+  formatActorLabel,
+} from '@/lib/auth/rbac';
+import { getSessionUser } from '@/lib/auth/session';
 import { getDriveFileMetadata, isDriveConfigured } from '@/lib/gdrive/client';
-import { checkInEquipmentVersion } from '@/lib/store/repository';
+import { checkInEquipmentVersion, listAllNodes } from '@/lib/store/repository';
 
 export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    const user = await getSessionUser();
+    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (!canCheckOutIn(user.role)) {
+      return NextResponse.json({ error: 'Akses ditolak.' }, { status: 403 });
+    }
+
     const { id } = await context.params;
+    const all = await listAllNodes();
+    const existing = all.find((n) => n.id === id && n.kind === 'equipment');
+    if (!existing) {
+      return NextResponse.json({ error: 'Equipment tidak ditemukan.' }, { status: 404 });
+    }
+    if (
+      existing.status === 'checked_out' &&
+      existing.checkedOutBy &&
+      !canCancelCheckOut(user, existing.checkedOutBy)
+    ) {
+      return NextResponse.json(
+        { error: `Equipment sedang di-Check-Out oleh ${existing.checkedOutBy}.` },
+        { status: 403 }
+      );
+    }
+
     const body = (await request.json()) as {
       version: string;
       fileName: string;
@@ -15,7 +43,6 @@ export async function POST(
       hasFile?: boolean;
       driveFileId?: string | null;
       driveWebViewLink?: string | null;
-      engineer?: string;
       note: string;
     };
 
@@ -64,7 +91,7 @@ export async function POST(
       driveFileId,
       driveWebViewLink,
       sha256,
-      engineer: body.engineer || 'Syahdan Hanif (Shift 1)',
+      engineer: formatActorLabel(user),
       note: body.note,
     });
 

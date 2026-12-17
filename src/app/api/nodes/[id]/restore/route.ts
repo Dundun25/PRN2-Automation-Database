@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { canRestoreVersion, formatActorLabel } from '@/lib/auth/rbac';
+import { getSessionUser } from '@/lib/auth/session';
 import { restoreEquipmentVersion } from '@/lib/store/repository';
 
 export async function POST(
@@ -6,11 +8,19 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    const user = await getSessionUser();
+    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (!canRestoreVersion(user.role)) {
+      return NextResponse.json(
+        { error: 'Akses ditolak. Hanya Engineer atau Admin yang dapat melakukan Restore versi.' },
+        { status: 403 }
+      );
+    }
+
     const { id } = await context.params;
     const body = (await request.json()) as {
       targetVersion: string;
       reason?: string;
-      engineer?: string;
     };
 
     if (!body.targetVersion) {
@@ -21,7 +31,7 @@ export async function POST(
       id,
       body.targetVersion,
       body.reason || '',
-      body.engineer || 'Syahdan Hanif (Shift 1)'
+      formatActorLabel(user)
     );
 
     if (!updated) {
