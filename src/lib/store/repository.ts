@@ -1,4 +1,4 @@
-import { desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { getDb, isDatabaseConfigured } from '@/db';
 import {
   activityLogs,
@@ -872,39 +872,82 @@ export async function deleteNodeCascade(
 // ============================================================================
 // VERSION CONTROL: CHECK-OUT, CANCEL CHECK-OUT, CHECK-IN, RESTORE
 // ============================================================================
+export class ConflictError extends Error {
+  statusCode = 409;
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConflictError';
+  }
+}
+
 export async function checkOutEquipment(
   nodeId: string,
   engineer: string,
   note: string
 ): Promise<TreeNodeRecord | null> {
-  const all = await listAllNodes();
-  const eqNode = all.find((n) => n.id === nodeId && n.kind === 'equipment');
-  if (!eqNode) return null;
-
   const nowStr = formatNowWib();
-  eqNode.status = 'checked_out';
-  eqNode.checkedOutBy = engineer;
-  eqNode.checkedOutTime = nowStr;
-  eqNode.checkedOutNote = note;
 
   if (!isDatabaseConfigured()) {
-    const storeNode = getDemoStore().nodes.find((n) => n.id === nodeId);
-    if (storeNode) Object.assign(storeNode, eqNode);
-  } else {
-    await getDb()
-      .update(nodes)
-      .set({
-        status: 'checked_out',
-        checkedOutBy: engineer,
-        checkedOutTime: nowStr,
-        checkedOutNote: note,
-        updatedAt: new Date(),
-      })
-      .where(eq(nodes.id, nodeId));
+    const storeNode = getDemoStore().nodes.find((n) => n.id === nodeId && n.kind === 'equipment');
+    if (!storeNode) return null;
+    if (storeNode.status === 'checked_out') {
+      throw new ConflictError(
+        `Equipment sudah di-Check-Out oleh ${storeNode.checkedOutBy || 'user lain'}${storeNode.checkedOutTime ? ` (${storeNode.checkedOutTime})` : ''}.`
+      );
+    }
+    storeNode.status = 'checked_out';
+    storeNode.checkedOutBy = engineer;
+    storeNode.checkedOutTime = nowStr;
+    storeNode.checkedOutNote = note;
+    await recordActivityLog('VERSION', 'Check-Out Lock', storeNode.name, `Dikunci untuk edit — ${note}`, engineer);
+    return enrichNodeSummaries({ ...storeNode });
   }
 
-  await recordActivityLog('VERSION', 'Check-Out Lock', eqNode.name, `Dikunci untuk edit — ${note}`, engineer);
-  return eqNode;
+  const db = getDb();
+  // Atomic row-level lock: succeeds ONLY if the row is NOT already checked_out.
+  const locked = await db
+    .update(nodes)
+    .set({
+      status: 'checked_out',
+      checkedOutBy: engineer,
+      checkedOutTime: nowStr,
+      checkedOutNote: note,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(nodes.id, nodeId),
+        eq(nodes.kind, 'equipment'),
+        or(isNull(nodes.status), ne(nodes.status, 'checked_out'))
+      )
+    )
+    .returning({ id: nodes.id, name: nodes.name });
+
+  if (locked.length === 0) {
+    // Either node does not exist, or another user already checked it out!
+    const current = await db
+      .select({
+        id: nodes.id,
+        status: nodes.status,
+        checkedOutBy: nodes.checkedOutBy,
+        checkedOutTime: nodes.checkedOutTime,
+      })
+      .from(nodes)
+      .where(eq(nodes.id, nodeId))
+      .limit(1);
+
+    if (current.length === 0) return null;
+    if (current[0].status === 'checked_out') {
+      throw new ConflictError(
+        `Equipment sudah di-Check-Out oleh ${current[0].checkedOutBy || 'user lain'}${current[0].checkedOutTime ? ` (${current[0].checkedOutTime})` : ''}.`
+      );
+    }
+    return null;
+  }
+
+  await recordActivityLog('VERSION', 'Check-Out Lock', locked[0].name, `Dikunci untuk edit — ${note}`, engineer);
+  const all = await listAllNodes();
+  return all.find((n) => n.id === nodeId) || null;
 }
 
 export async function cancelCheckOutEquipment(
@@ -914,6 +957,9 @@ export async function cancelCheckOutEquipment(
   const all = await listAllNodes();
   const eqNode = all.find((n) => n.id === nodeId && n.kind === 'equipment');
   if (!eqNode) return null;
+  if (eqNode.status !== 'checked_out') {
+    throw new ConflictError('Equipment sudah tidak dalam status Check-Out.');
+  }
 
   const prevEng = eqNode.checkedOutBy || '-';
   eqNode.status = 'synced';
@@ -925,7 +971,7 @@ export async function cancelCheckOutEquipment(
     const storeNode = getDemoStore().nodes.find((n) => n.id === nodeId);
     if (storeNode) Object.assign(storeNode, eqNode);
   } else {
-    await getDb()
+    const unlocked = await getDb()
       .update(nodes)
       .set({
         status: 'synced',
@@ -934,7 +980,12 @@ export async function cancelCheckOutEquipment(
         checkedOutNote: null,
         updatedAt: new Date(),
       })
-      .where(eq(nodes.id, nodeId));
+      .where(and(eq(nodes.id, nodeId), eq(nodes.status, 'checked_out')))
+      .returning({ id: nodes.id });
+
+    if (unlocked.length === 0) {
+      throw new ConflictError('Equipment sudah tidak dalam status Check-Out.');
+    }
   }
 
   await recordActivityLog(
@@ -1147,6 +1198,12 @@ export async function restoreEquipmentVersion(
   const all = await listAllNodes();
   const eqNode = all.find((n) => n.id === nodeId && n.kind === 'equipment');
   if (!eqNode) return null;
+
+  if (eqNode.status === 'checked_out') {
+    throw new ConflictError(
+      `Tidak dapat Restore: equipment sedang di-Check-Out oleh ${eqNode.checkedOutBy || 'user lain'}.`
+    );
+  }
 
   const snap = (eqNode.versions || []).find((v) => v.version === targetVersion);
   if (!snap) return null;

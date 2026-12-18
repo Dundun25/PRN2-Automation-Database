@@ -26,14 +26,19 @@ export async function POST(
     if (!existing) {
       return NextResponse.json({ error: 'Equipment tidak ditemukan.' }, { status: 404 });
     }
-    if (
-      existing.status === 'checked_out' &&
-      existing.checkedOutBy &&
-      !canCancelCheckOut(user, existing.checkedOutBy)
-    ) {
+    if (existing.status !== 'checked_out') {
       return NextResponse.json(
-        { error: `Equipment sedang di-Check-Out oleh ${existing.checkedOutBy}.` },
-        { status: 403 }
+        {
+          error: 'Check-In ditolak: status Check-Out sudah tidak aktif (mungkin sudah di-Check-In atau di-Unlock).',
+          conflict: true,
+        },
+        { status: 409 }
+      );
+    }
+    if (existing.checkedOutBy && !canCancelCheckOut(user, existing.checkedOutBy)) {
+      return NextResponse.json(
+        { error: `Equipment sedang di-Check-Out oleh ${existing.checkedOutBy}.`, conflict: true },
+        { status: 409 }
       );
     }
 

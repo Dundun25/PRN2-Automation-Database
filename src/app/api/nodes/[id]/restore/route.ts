@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { canRestoreVersion, formatActorLabel } from '@/lib/auth/rbac';
 import { getSessionUser } from '@/lib/auth/session';
-import { restoreEquipmentVersion } from '@/lib/store/repository';
+import { ConflictError, restoreEquipmentVersion } from '@/lib/store/repository';
 
 export async function POST(
   request: Request,
@@ -40,6 +40,9 @@ export async function POST(
 
     return NextResponse.json({ node: updated });
   } catch (err) {
+    if (err instanceof ConflictError) {
+      return NextResponse.json({ error: err.message, conflict: true }, { status: 409 });
+    }
     console.error('POST /api/nodes/[id]/restore error:', err);
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Restore gagal' },

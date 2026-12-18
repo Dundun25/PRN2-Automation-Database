@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { canCancelCheckOut } from '@/lib/auth/rbac';
 import { getSessionUser } from '@/lib/auth/session';
 import {
   buildStandardProgramFileName,
@@ -38,6 +39,28 @@ export async function POST(
     const eq = all.find((n) => n.id === id && n.kind === 'equipment');
     if (!eq) {
       return NextResponse.json({ error: 'Equipment tidak ditemukan.' }, { status: 404 });
+    }
+
+    // Prevent stale tabs from uploading orphan files when Check-Out lock was released or owned by another user
+    if (!body.isInitial) {
+      if (eq.status !== 'checked_out') {
+        return NextResponse.json(
+          {
+            error: 'Status Check-Out sudah tidak aktif. Refresh halaman dan Check-Out ulang sebelum upload.',
+            conflict: true,
+          },
+          { status: 409 }
+        );
+      }
+      if (eq.checkedOutBy && !canCancelCheckOut(user, eq.checkedOutBy)) {
+        return NextResponse.json(
+          {
+            error: `Equipment sedang di-Check-Out oleh ${eq.checkedOutBy}.`,
+            conflict: true,
+          },
+          { status: 409 }
+        );
+      }
     }
 
     const parentNode = eq.parentId ? all.find((n) => n.id === eq.parentId) : null;

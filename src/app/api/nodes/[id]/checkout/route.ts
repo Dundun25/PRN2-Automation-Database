@@ -8,6 +8,7 @@ import { getSessionUser } from '@/lib/auth/session';
 import {
   cancelCheckOutEquipment,
   checkOutEquipment,
+  ConflictError,
   listAllNodes,
 } from '@/lib/store/repository';
 
@@ -36,6 +37,9 @@ export async function POST(
     }
     return NextResponse.json({ node: updated });
   } catch (err) {
+    if (err instanceof ConflictError) {
+      return NextResponse.json({ error: err.message, conflict: true }, { status: 409 });
+    }
     console.error('POST /api/nodes/[id]/checkout error:', err);
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Check-Out gagal' },
@@ -58,6 +62,12 @@ export async function DELETE(
     if (!existing) {
       return NextResponse.json({ error: 'Equipment tidak ditemukan.' }, { status: 404 });
     }
+    if (existing.status !== 'checked_out') {
+      return NextResponse.json(
+        { error: 'Equipment sudah tidak dalam status Check-Out.', conflict: true },
+        { status: 409 }
+      );
+    }
 
     if (!canCancelCheckOut(user, existing.checkedOutBy)) {
       return NextResponse.json(
@@ -75,6 +85,9 @@ export async function DELETE(
     }
     return NextResponse.json({ node: updated });
   } catch (err) {
+    if (err instanceof ConflictError) {
+      return NextResponse.json({ error: err.message, conflict: true }, { status: 409 });
+    }
     console.error('DELETE /api/nodes/[id]/checkout error:', err);
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Batal Check-Out gagal' },

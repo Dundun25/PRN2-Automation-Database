@@ -238,20 +238,44 @@ export function PRN2WorkspaceApp({
   };
 
   const detailImageInputRef = useRef<HTMLInputElement>(null);
+  const lastRefreshAtRef = useRef<number>(Date.now());
+  const [syncing, setSyncing] = useState(false);
 
-  const refreshData = async () => {
-    const res = await fetch('/api/bootstrap', { cache: 'no-store' });
-    if (res.status === 401) {
-      router.replace('/login');
-      return;
+  const refreshData = async (showSpinner = false) => {
+    if (showSpinner) setSyncing(true);
+    try {
+      const res = await fetch('/api/bootstrap', { cache: 'no-store' });
+      if (res.status === 401) {
+        router.replace('/login');
+        return;
+      }
+      if (!res.ok) return;
+      const data = await res.json();
+      setNodes(data.nodes || []);
+      setLogs(data.logs || []);
+      if (data.catalog) setCatalog(data.catalog);
+      if (data.status) setStatus(data.status);
+      lastRefreshAtRef.current = Date.now();
+    } finally {
+      if (showSpinner) setSyncing(false);
     }
-    if (!res.ok) return;
-    const data = await res.json();
-    setNodes(data.nodes || []);
-    setLogs(data.logs || []);
-    if (data.catalog) setCatalog(data.catalog);
-    if (data.status) setStatus(data.status);
   };
+
+  // Zero-waste freshness: sync automatically when user returns to this tab (throttled to 15s)
+  useEffect(() => {
+    const syncIfStale = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastRefreshAtRef.current < 15_000) return;
+      void refreshData(false);
+    };
+    window.addEventListener('focus', syncIfStale);
+    document.addEventListener('visibilitychange', syncIfStale);
+    return () => {
+      window.removeEventListener('focus', syncIfStale);
+      document.removeEventListener('visibilitychange', syncIfStale);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const refreshUsers = async () => {
     if (!allowManageUsers) return;
@@ -847,6 +871,10 @@ export function PRN2WorkspaceApp({
       });
       if (!res.ok) {
         const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        if (res.status === 409 || res.status === 404) {
+          setCheckOutModal(null);
+          await refreshData();
+        }
         throw new Error(errData.error || 'Check-Out gagal.');
       }
       await refreshData();
@@ -878,6 +906,9 @@ export function PRN2WorkspaceApp({
       const res = await fetch(`/api/nodes/${nodeId}/checkout`, { method: 'DELETE' });
       if (!res.ok) {
         const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        if (res.status === 409 || res.status === 404) {
+          await refreshData();
+        }
         throw new Error(errData.error || 'Gagal membatalkan Check-Out.');
       }
       await refreshData();
@@ -943,6 +974,10 @@ export function PRN2WorkspaceApp({
       });
       if (!res.ok) {
         const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        if (res.status === 409 || res.status === 404) {
+          setCheckInModal(null);
+          await refreshData();
+        }
         throw new Error(errData.error || 'Check-In gagal.');
       }
       await refreshData();
@@ -950,6 +985,7 @@ export function PRN2WorkspaceApp({
       addToast(`${eq.name} berhasil Check-In ke ${snapshot.version}.`, 'success');
     } catch (err) {
       setCheckInModal((prev) => (prev ? { ...prev, uploading: false } : null));
+      await refreshData();
       addToast(err instanceof Error ? err.message : 'Check-In gagal.', 'error');
     }
   };
@@ -1007,7 +1043,14 @@ export function PRN2WorkspaceApp({
           reason: restoreModal.reason,
         }),
       });
-      if (!res.ok) throw new Error('Restore gagal.');
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        if (res.status === 409 || res.status === 404) {
+          setRestoreModal(null);
+          await refreshData();
+        }
+        throw new Error(errData.error || 'Restore gagal.');
+      }
       await refreshData();
       setRestoreModal(null);
       addToast(`Berhasil restore dari versi ${restoreModal.version}.`, 'success');
@@ -1221,6 +1264,25 @@ export function PRN2WorkspaceApp({
             <span>•</span>
             <span>{status.driveConnected ? 'Drive OK' : 'Drive Local'}</span>
           </span>
+
+          <button
+            type="button"
+            disabled={syncing}
+            onClick={() => void refreshData(true)}
+            title="Sinkronkan status terbaru"
+            className="btn-outline !h-8 !w-8 !p-0 text-xs"
+          >
+            <svg
+              className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`}
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+              <polyline points="21 3 21 9 15 9" />
+            </svg>
+          </button>
 
           <button
             type="button"
