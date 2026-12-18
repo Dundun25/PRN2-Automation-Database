@@ -18,8 +18,22 @@ export interface ConfigBlockInstance {
   values: Record<string, string>;
 }
 
+export interface NodeConfigAsset {
+  id: string;
+  kind: 'photo' | 'document' | 'other';
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  driveFileId: string;
+  driveWebViewLink?: string | null;
+  uploadedBy?: string;
+  uploadedAt: string;
+}
+
 export interface NodeDetail {
   image?: string;
+  imageDriveFileId?: string | null;
+  configAssets?: NodeConfigAsset[];
   location?: string;
   description?: string;
   customNote?: string;

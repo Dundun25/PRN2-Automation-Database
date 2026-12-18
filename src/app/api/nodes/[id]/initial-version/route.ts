@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server';
 import { canCreateOrEditNode, formatActorLabel } from '@/lib/auth/rbac';
 import { getSessionUser } from '@/lib/auth/session';
-import { getDriveFileMetadata, isDriveConfigured } from '@/lib/gdrive/client';
+import {
+  ensureDriveFilePublicRead,
+  getDriveFileMetadata,
+  isDriveConfigured,
+} from '@/lib/gdrive/client';
 import { attachInitialVersionFile } from '@/lib/store/repository';
 
 export async function POST(
@@ -37,7 +41,12 @@ export async function POST(
 
     if (driveFileId && isDriveConfigured()) {
       try {
-        const meta = await getDriveFileMetadata(driveFileId);
+        const [meta] = await Promise.all([
+          getDriveFileMetadata(driveFileId),
+          ensureDriveFilePublicRead(driveFileId).catch((err) => {
+            console.warn('Could not set public-link permission on initial version file:', err);
+          }),
+        ]);
         sizeBytes = meta.size || sizeBytes;
         driveWebViewLink = meta.webViewLink || driveWebViewLink;
         sha256 = meta.sha256Checksum || null;

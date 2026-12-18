@@ -273,7 +273,52 @@ export async function getDriveFileMetadata(fileId: string): Promise<{
 }
 
 /**
- * Stream a file from Google Drive for download.
+ * Option A (Zero-Bandwidth Vercel): Grant "anyone with the link (reader)" permission
+ * on a Drive file so browsers can download binaries or render images directly from
+ * Google Drive without passing through Vercel Fast Origin Transfer.
+ */
+export async function ensureDriveFilePublicRead(fileId: string): Promise<void> {
+  if (!isDriveConfigured() || !fileId) return;
+  const token = await getDriveAccessToken();
+  const res = await fetch(
+    `${DRIVE_FILES_URL}/${encodeURIComponent(fileId)}/permissions`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        role: 'reader',
+        type: 'anyone',
+      }),
+    }
+  );
+
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(
+      `Failed to set public-link read permission on Drive file "${fileId}" (${res.status}): ${errText}`
+    );
+  }
+}
+
+/**
+ * Direct Google Drive download URL (requires "anyone with link" reader permission).
+ */
+export function buildDriveDirectDownloadUrl(fileId: string): string {
+  return `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}`;
+}
+
+/**
+ * Direct Google Drive image CDN URL for <img> rendering without Vercel bandwidth.
+ */
+export function buildDriveImageUrl(fileId: string, width = 1200): string {
+  return `https://lh3.googleusercontent.com/d/${encodeURIComponent(fileId)}=w${width}`;
+}
+
+/**
+ * Stream a file from Google Drive for download (fallback if public-link sharing is restricted).
  */
 export async function fetchDriveFileStream(fileId: string): Promise<Response> {
   const token = await getDriveAccessToken();

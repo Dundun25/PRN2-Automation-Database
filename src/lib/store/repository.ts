@@ -33,6 +33,8 @@ import type {
   TreeNodeRecord,
 } from '@/lib/domain/types';
 import {
+  buildDriveImageUrl,
+  ensureDriveFilePublicRead,
   ensureDriveFolder,
   findDriveFolder,
   getDriveRootFolderId,
@@ -385,6 +387,8 @@ export async function recordActivityLog(
 // ============================================================================
 // GOOGLE DRIVE FOLDER PATH SYNCHRONIZATION
 // ============================================================================
+export const NODE_CONFIG_FOLDER_NAME = '.config';
+
 export async function ensureNodeDriveFolder(nodeId: string): Promise<string | null> {
   if (!isDriveConfigured()) return null;
 
@@ -410,6 +414,14 @@ export async function ensureNodeDriveFolder(nodeId: string): Promise<string | nu
     const createdDriveId = await ensureDriveFolder(item.name, parentDriveId);
     parentDriveId = createdDriveId;
 
+    // Ensure hidden .config subfolder inside every folder, sub-item, and equipment
+    // (never stored in Neon `nodes`, so it stays hidden in Plant Explorer UI)
+    try {
+      await ensureDriveFolder(NODE_CONFIG_FOLDER_NAME, createdDriveId);
+    } catch (err) {
+      console.warn(`Could not pre-create ${NODE_CONFIG_FOLDER_NAME} for "${item.name}":`, err);
+    }
+
     // Persist driveFolderId back to DB / Demo store
     if (!isDatabaseConfigured()) {
       const storeNode = getDemoStore().nodes.find((n) => n.id === item.id);
@@ -423,6 +435,17 @@ export async function ensureNodeDriveFolder(nodeId: string): Promise<string | nu
   }
 
   return parentDriveId;
+}
+
+/**
+ * Ensures the hidden `.config` subfolder exists inside a node's Google Drive folder
+ * (works for any folder item, sub-item, or equipment — including existing nodes).
+ */
+export async function ensureNodeConfigDriveFolder(nodeId: string): Promise<string | null> {
+  if (!isDriveConfigured()) return null;
+  const nodeFolderId = await ensureNodeDriveFolder(nodeId);
+  if (!nodeFolderId) return null;
+  return ensureDriveFolder(NODE_CONFIG_FOLDER_NAME, nodeFolderId);
 }
 
 // ============================================================================
@@ -691,9 +714,44 @@ export async function updateNode(
     configBlocks: cleanedBlocks,
     detail:
       patch.detail !== undefined
-        ? { ...existing.detail, ...patch.detail, updatedAt: formatNowWib() }
+        ? {
+            ...existing.detail,
+            ...patch.detail,
+            image: patch.detail.imageDriveFileId
+              ? buildDriveImageUrl(patch.detail.imageDriveFileId)
+              : patch.detail.image !== undefined
+                ? patch.detail.image
+                : existing.detail?.image,
+            imageDriveFileId:
+              patch.detail.imageDriveFileId !== undefined
+                ? patch.detail.imageDriveFileId
+                : patch.detail.image === ''
+                  ? null
+                  : (existing.detail?.imageDriveFileId ?? null),
+            updatedAt: formatNowWib(),
+          }
         : existing.detail,
   });
+
+  // Sync Google Drive `.config` photo permission & clean up replaced/deleted Drive photo
+  if (patch.detail !== undefined && isDriveConfigured()) {
+    const prevImageDriveId = existing.detail?.imageDriveFileId || null;
+    const nextImageDriveId = updated.detail?.imageDriveFileId || null;
+    if (nextImageDriveId && nextImageDriveId !== prevImageDriveId) {
+      try {
+        await ensureDriveFilePublicRead(nextImageDriveId);
+      } catch (err) {
+        console.warn('Could not set public-link permission on .config photo:', err);
+      }
+    }
+    if (prevImageDriveId && prevImageDriveId !== nextImageDriveId) {
+      try {
+        await trashDriveItem(prevImageDriveId);
+      } catch (err) {
+        console.warn('Could not trash previous .config photo:', err);
+      }
+    }
+  }
 
   if (!isDatabaseConfigured()) {
     const store = getDemoStore();

@@ -33,7 +33,10 @@ import type {
   SystemStatus,
   TreeNodeRecord,
 } from '@/lib/domain/types';
-import { uploadFileDirectToDrive } from '@/lib/gdrive/browserUpload';
+import {
+  uploadConfigFileDirectToDrive,
+  uploadFileDirectToDrive,
+} from '@/lib/gdrive/browserUpload';
 import { AutocompleteInput, type AutocompleteOption } from './AutocompleteInput';
 import { ConfigBlocksDisplay } from './ConfigBlocksDisplay';
 import { ConfigBlocksEditor } from './ConfigBlocksEditor';
@@ -187,6 +190,9 @@ export function PRN2WorkspaceApp({
     nodeId: string;
     tab: 'general' | 'specific';
     image: string;
+    imageDriveFileId: string | null;
+    pendingImageFile: Blob | null;
+    pendingImageName: string;
     location: string;
     description: string;
     customNote: string;
@@ -261,11 +267,11 @@ export function PRN2WorkspaceApp({
     }
   };
 
-  // Zero-waste freshness: sync automatically when user returns to this tab (throttled to 15s)
+  // Zero-waste freshness: sync automatically when user returns to this tab (throttled to 60s)
   useEffect(() => {
     const syncIfStale = () => {
       if (document.visibilityState !== 'visible') return;
-      if (Date.now() - lastRefreshAtRef.current < 15_000) return;
+      if (Date.now() - lastRefreshAtRef.current < 60_000) return;
       void refreshData(false);
     };
     window.addEventListener('focus', syncIfStale);
@@ -402,7 +408,19 @@ export function PRN2WorkspaceApp({
     }
     try {
       const compressed = await compressImageToDataUrl(file);
-      setDetailModal((prev) => (prev ? { ...prev, image: compressed } : prev));
+      const blob = await fetch(compressed).then((r) => r.blob());
+      const baseName = file.name.replace(/\.[^.]+$/, '') || 'photo';
+      const normalizedName = `${baseName}.jpg`;
+      setDetailModal((prev) =>
+        prev
+          ? {
+              ...prev,
+              image: compressed,
+              pendingImageFile: blob,
+              pendingImageName: normalizedName,
+            }
+          : prev
+      );
       addToast('Foto berhasil dimuat. Klik "Simpan Detail" untuk menyimpan.', 'info');
     } catch (err) {
       addToast(err instanceof Error ? err.message : 'Gagal memproses gambar.', 'error');
@@ -614,6 +632,9 @@ export function PRN2WorkspaceApp({
       nodeId: node.id,
       tab: isPanelNode(node) || node.kind === 'equipment' ? initialTab : 'general',
       image: node.detail?.image || '',
+      imageDriveFileId: node.detail?.imageDriveFileId ?? null,
+      pendingImageFile: null,
+      pendingImageName: '',
       location: node.detail?.location || '',
       description: node.detail?.description || '',
       customNote: node.detail?.customNote || '',
@@ -774,9 +795,27 @@ export function PRN2WorkspaceApp({
     if (!node) return;
     setBusy(true);
     try {
+      let nextImage = detailModal.image;
+      let nextImageDriveFileId = detailModal.image ? detailModal.imageDriveFileId : null;
+
+      // Upload new photo directly from browser -> Google Drive `.config/` (zero Vercel bandwidth & zero base64 in Neon)
+      if (detailModal.pendingImageFile && status.driveConnected) {
+        const uploaded = await uploadConfigFileDirectToDrive({
+          nodeId: node.id,
+          file: detailModal.pendingImageFile,
+          fileName: detailModal.pendingImageName || 'photo.jpg',
+          assetKind: 'photo',
+        });
+        if (uploaded.mode === 'drive' && uploaded.driveFileId) {
+          nextImageDriveFileId = uploaded.driveFileId;
+          nextImage = '';
+        }
+      }
+
       const body: Record<string, unknown> = {
         detail: {
-          image: detailModal.image,
+          image: nextImage,
+          imageDriveFileId: nextImageDriveFileId,
           location: detailModal.location.trim(),
           description: detailModal.description.trim(),
           customNote: detailModal.customNote.trim(),
@@ -2661,7 +2700,15 @@ export function PRN2WorkspaceApp({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => setDetailModal({ ...detailModal, image: '' })}
+                                  onClick={() =>
+                                    setDetailModal({
+                                      ...detailModal,
+                                      image: '',
+                                      imageDriveFileId: null,
+                                      pendingImageFile: null,
+                                      pendingImageName: '',
+                                    })
+                                  }
                                   className="h-7 px-2 text-[11.5px] font-semibold rounded-[3px] border shadow-sm cursor-pointer"
                                   style={{
                                     backgroundColor: 'var(--bg-surface)',

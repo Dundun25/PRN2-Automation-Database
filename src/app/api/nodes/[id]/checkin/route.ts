@@ -6,7 +6,11 @@ import {
 } from '@/lib/auth/rbac';
 import { getSessionUser } from '@/lib/auth/session';
 import { extractFileExtension, normalizeExtension } from '@/lib/domain/registry';
-import { getDriveFileMetadata, isDriveConfigured } from '@/lib/gdrive/client';
+import {
+  ensureDriveFilePublicRead,
+  getDriveFileMetadata,
+  isDriveConfigured,
+} from '@/lib/gdrive/client';
 import { checkInEquipmentVersion, listAllNodes } from '@/lib/store/repository';
 
 export async function POST(
@@ -90,10 +94,15 @@ export async function POST(
     let driveWebViewLink = body.driveWebViewLink || null;
     let sha256: string | null = null;
 
-    // Verify uploaded file metadata directly from Google Drive when driveFileId is provided
+    // Verify uploaded file metadata & grant public-link read permission for zero-bandwidth direct downloads
     if (driveFileId && isDriveConfigured()) {
       try {
-        const meta = await getDriveFileMetadata(driveFileId);
+        const [meta] = await Promise.all([
+          getDriveFileMetadata(driveFileId),
+          ensureDriveFilePublicRead(driveFileId).catch((err) => {
+            console.warn('Could not set public-link permission on Check-In file:', err);
+          }),
+        ]);
         sizeBytes = meta.size || sizeBytes;
         driveWebViewLink = meta.webViewLink || driveWebViewLink;
         sha256 = meta.sha256Checksum || null;

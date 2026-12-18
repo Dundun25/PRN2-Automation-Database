@@ -1,7 +1,12 @@
 import { NextResponse } from 'next/server';
 import { formatActorLabel } from '@/lib/auth/rbac';
 import { getSessionUser } from '@/lib/auth/session';
-import { fetchDriveFileStream, isDriveConfigured } from '@/lib/gdrive/client';
+import {
+  buildDriveDirectDownloadUrl,
+  ensureDriveFilePublicRead,
+  fetchDriveFileStream,
+  isDriveConfigured,
+} from '@/lib/gdrive/client';
 import { findVersionById, recordActivityLog } from '@/lib/store/repository';
 
 export async function GET(
@@ -28,18 +33,32 @@ export async function GET(
       formatActorLabel(user)
     );
 
-    // If stored in Google Drive and Drive is configured, stream directly from Google Drive
+    // Option A — Zero-Bandwidth Vercel Direct Download via Google Drive (HTTP 302 Redirect)
     if (version.driveFileId && isDriveConfigured()) {
-      const driveRes = await fetchDriveFileStream(version.driveFileId);
-      if (driveRes.ok && driveRes.body) {
-        return new Response(driveRes.body, {
-          status: 200,
+      try {
+        await ensureDriveFilePublicRead(version.driveFileId);
+        return NextResponse.redirect(buildDriveDirectDownloadUrl(version.driveFileId), {
+          status: 302,
           headers: {
-            'Content-Type': driveRes.headers.get('content-type') || 'application/octet-stream',
-            'Content-Disposition': `attachment; filename="${encodeURIComponent(version.fileName)}"`,
             'Cache-Control': 'no-store',
           },
         });
+      } catch (permErr) {
+        console.warn(
+          'Public-link permission failed, falling back to proxied Drive stream:',
+          permErr
+        );
+        const driveRes = await fetchDriveFileStream(version.driveFileId);
+        if (driveRes.ok && driveRes.body) {
+          return new Response(driveRes.body, {
+            status: 200,
+            headers: {
+              'Content-Type': driveRes.headers.get('content-type') || 'application/octet-stream',
+              'Content-Disposition': `attachment; filename="${encodeURIComponent(version.fileName)}"`,
+              'Cache-Control': 'no-store',
+            },
+          });
+        }
       }
     }
 
