@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation';
 import { canManageUsers } from '@/lib/auth/rbac';
 import { getSessionUser } from '@/lib/auth/session';
-import { listUsers } from '@/lib/auth/users';
+import { isUserActive, listUsers } from '@/lib/auth/users';
 import {
   getEquipmentCatalog,
   getSystemStatus,
@@ -16,6 +16,11 @@ export default async function HomePage() {
   const currentUser = await getSessionUser();
   if (!currentUser) {
     redirect('/login');
+  }
+
+  const active = await isUserActive(currentUser.id);
+  if (!active) {
+    redirect('/login?reason=inactive');
   }
 
   const [nodes, logs, initialUsers] = await Promise.all([

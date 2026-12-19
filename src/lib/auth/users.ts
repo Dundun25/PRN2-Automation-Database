@@ -87,9 +87,9 @@ export async function authenticateUser(
     const list = await getDemoUsers();
     const found = list.find((u) => u.username.toLowerCase() === cleanUsername);
     if (!found) return { error: 'Username atau password salah.' };
-    if (!found.active) return { error: 'Akun Anda sedang dinonaktifkan oleh Admin.' };
     const ok = await bcrypt.compare(password, found.passwordHash);
     if (!ok) return { error: 'Username atau password salah.' };
+    if (!found.active) return { error: 'Akun Anda sedang dinonaktifkan oleh Admin.' };
     return {
       user: {
         id: found.id,
@@ -110,10 +110,10 @@ export async function authenticateUser(
 
   const row = rows[0];
   if (!row) return { error: 'Username atau password salah.' };
-  if (row.active !== 1) return { error: 'Akun Anda sedang dinonaktifkan oleh Admin.' };
 
   const ok = await bcrypt.compare(password, row.passwordHash);
   if (!ok) return { error: 'Username atau password salah.' };
+  if (row.active !== 1) return { error: 'Akun Anda sedang dinonaktifkan oleh Admin.' };
 
   return {
     user: {
@@ -124,6 +124,25 @@ export async function authenticateUser(
       shift: row.shift,
     },
   };
+}
+
+/**
+ * Verifies that a logged-in user still exists and is active (catches mid-session Admin deactivation).
+ */
+export async function isUserActive(userId: string): Promise<boolean> {
+  if (!userId) return false;
+  if (!isDatabaseConfigured()) {
+    const list = await getDemoUsers();
+    const found = list.find((u) => u.id === userId);
+    return Boolean(found && found.active);
+  }
+  const db = getDb();
+  const rows = await db
+    .select({ active: users.active })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  return rows.length > 0 && rows[0].active === 1;
 }
 
 export async function listUsers(): Promise<UserRecord[]> {

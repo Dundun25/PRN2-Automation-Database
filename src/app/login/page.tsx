@@ -1,19 +1,39 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { WingsLogo } from '@/components/Icons';
+
+const REASON_MESSAGES: Record<string, string> = {
+  idle: 'Sesi Anda berakhir otomatis setelah 30 menit tidak aktif demi keamanan sistem.',
+  inactive: 'Akun Anda telah dinonaktifkan oleh Admin. Silakan hubungi Admin.',
+  expired: 'Sesi login telah berakhir. Silakan masuk kembali.',
+};
 
 export default function LoginPage() {
   const router = useRouter();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const reason = params.get('reason') || '';
+      if (reason && REASON_MESSAGES[reason]) {
+        setNotice(REASON_MESSAGES[reason]);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setNotice('');
     setLoading(true);
     try {
       const res = await fetch('/api/auth/login', {
@@ -62,6 +82,19 @@ export default function LoginPage() {
           </div>
 
           <form onSubmit={handleSubmit} className="p-6 space-y-4">
+            {notice && !error && (
+              <div
+                className="px-3.5 py-2.5 rounded-[3px] text-[12.5px] font-medium"
+                style={{
+                  backgroundColor: 'var(--bg-subtle)',
+                  border: '1px solid var(--border-strong)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                {notice}
+              </div>
+            )}
+
             {error && (
               <div
                 className="px-3.5 py-2.5 rounded-[3px] text-[12.5px] font-medium"
@@ -84,7 +117,7 @@ export default function LoginPage() {
                 autoComplete="username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="admin"
+                placeholder="Masukkan username"
                 className="ra-input w-full font-mono"
               />
             </div>

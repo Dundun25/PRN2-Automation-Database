@@ -41,6 +41,7 @@ import { AutocompleteInput, type AutocompleteOption } from './AutocompleteInput'
 import { ConfigBlocksDisplay } from './ConfigBlocksDisplay';
 import { ConfigBlocksEditor } from './ConfigBlocksEditor';
 import { EquipIcon, FolderSymbolIcon, WingsLogo } from './Icons';
+import { IdleSessionGuard, PRN2_LOGOUT_STORAGE_KEY } from './IdleSessionGuard';
 import { UserManagementPanel } from './UserManagementPanel';
 
 interface Props {
@@ -292,9 +293,17 @@ export function PRN2WorkspaceApp({
   };
 
   const handleLogout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST' });
-    router.replace('/login');
-    router.refresh();
+    try {
+      localStorage.setItem(PRN2_LOGOUT_STORAGE_KEY, String(Date.now()));
+    } catch {
+      // ignore
+    }
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', keepalive: true });
+    } catch {
+      // ignore
+    }
+    window.location.replace('/login');
   };
 
   const handleChangePassword = async (e: React.FormEvent) => {
@@ -3286,6 +3295,9 @@ export function PRN2WorkspaceApp({
           />
         </div>
       )}
+
+      {/* 30-MINUTE IDLE AUTO-LOGOUT GUARD */}
+      <IdleSessionGuard />
 
       {/* TOASTS */}
       <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none">

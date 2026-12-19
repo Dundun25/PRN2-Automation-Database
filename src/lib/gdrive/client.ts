@@ -279,6 +279,9 @@ export async function getDriveFileMetadata(fileId: string): Promise<{
  */
 export async function ensureDriveFilePublicRead(fileId: string): Promise<void> {
   if (!isDriveConfigured() || !fileId) return;
+  if (process.env.GDRIVE_PRIVATE_ONLY?.trim().toLowerCase() === 'true') {
+    throw new Error('GDRIVE_PRIVATE_ONLY mode is enabled; public-link sharing disabled.');
+  }
   const token = await getDriveAccessToken();
   const res = await fetch(
     `${DRIVE_FILES_URL}/${encodeURIComponent(fileId)}/permissions`,
