@@ -27,11 +27,13 @@
   --bg-topbar: #FFFFFF;
   --bg-canvas: #F4F6F9;
   --bg-card: #FFFFFF;
+  --bg-surface: #FFFFFF;
   --bg-subtle: #EEF1F5;
   --bg-row-hover: #F7F9FC;
 
   --border-hairline: #DCE1E7;
   --border-input: #C6CDD6;
+  --border-strong: #C6CDD6;
 
   --text-primary: #1B1F24;
   --text-muted: #5C6672;
@@ -68,11 +70,13 @@
   --bg-topbar: #141A22;
   --bg-canvas: #0D1117;
   --bg-card: #161D26;
+  --bg-surface: #161D26;
   --bg-subtle: #1D2632;
   --bg-row-hover: #1B2430;
 
   --border-hairline: #273240;
   --border-input: #344254;
+  --border-strong: #344254;
 
   --text-primary: #E6EDF3;
   --text-muted: #8B96A5;
