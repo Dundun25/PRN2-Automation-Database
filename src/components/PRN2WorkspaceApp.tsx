@@ -2081,7 +2081,8 @@ export function PRN2WorkspaceApp({
                                     className="btn-outline"
                                   >
                                     {currentUser.role === 'admin' &&
-                                    selectedNode.checkedOutBy?.toLowerCase() !== actorLabel.toLowerCase()
+                                    selectedNode.checkedOutBy?.split(' (')[0].trim().toLowerCase() !==
+                                      currentUser.displayName.trim().toLowerCase()
                                       ? 'Force Unlock'
                                       : 'Batalkan Lock'}
                                   </button>

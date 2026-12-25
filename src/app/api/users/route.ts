@@ -43,7 +43,7 @@ export async function POST(request: Request) {
       username: body.username || '',
       displayName: body.displayName || '',
       role: (body.role || 'technician') as UserRole,
-      shift: body.shift || 'Shift 1',
+      shift: body.shift || 'Group A',
       password: body.password || '',
     });
     return NextResponse.json({ user: created }, { status: 201 });

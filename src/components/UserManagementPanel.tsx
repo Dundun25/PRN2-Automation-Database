@@ -17,7 +17,15 @@ const ROLE_OPTIONS: Array<{ value: UserRole; label: string }> = [
   { value: 'admin', label: 'Admin' },
 ];
 
-const SHIFT_OPTIONS = ['Shift 1', 'Shift 2', 'Shift 3', 'Non-Shift'];
+const GROUP_OPTIONS = ['Group A', 'Group B', 'Group C'];
+
+function normalizeGroupOption(raw: string): string {
+  if (GROUP_OPTIONS.includes(raw)) return raw;
+  const lower = (raw || '').trim().toLowerCase();
+  if (lower === 'shift 2' || lower === 'group b') return 'Group B';
+  if (lower === 'shift 3' || lower === 'group c') return 'Group C';
+  return 'Group A';
+}
 
 export function UserManagementPanel({ currentUser, users, onRefresh, onToast }: Props) {
   const [busy, setBusy] = useState(false);
@@ -47,7 +55,7 @@ export function UserManagementPanel({ currentUser, users, onRefresh, onToast }: 
       username: '',
       displayName: '',
       role: 'technician',
-      shift: 'Shift 1',
+      shift: 'Group A',
       password: '',
       active: true,
     });
@@ -59,7 +67,7 @@ export function UserManagementPanel({ currentUser, users, onRefresh, onToast }: 
       username: u.username,
       displayName: u.displayName,
       role: u.role,
-      shift: u.shift,
+      shift: normalizeGroupOption(u.shift),
       password: '',
       active: u.active,
     });
@@ -186,7 +194,7 @@ export function UserManagementPanel({ currentUser, users, onRefresh, onToast }: 
                   <th className="py-2.5 px-5">Username</th>
                   <th className="py-2.5 px-4">Nama Lengkap</th>
                   <th className="py-2.5 px-4">Role</th>
-                  <th className="py-2.5 px-4">Shift</th>
+                  <th className="py-2.5 px-4">Group</th>
                   <th className="py-2.5 px-4">Status</th>
                   <th className="py-2.5 px-5 text-right">Aksi</th>
                 </tr>
@@ -323,15 +331,15 @@ export function UserManagementPanel({ currentUser, users, onRefresh, onToast }: 
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[12px] font-semibold mb-1.5">Shift</label>
+                  <label className="block text-[12px] font-semibold mb-1.5">Group</label>
                   <select
                     value={modal.shift}
                     onChange={(e) => setModal({ ...modal, shift: e.target.value })}
                     className="ra-input w-full"
                   >
-                    {SHIFT_OPTIONS.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
+                    {GROUP_OPTIONS.map((g) => (
+                      <option key={g} value={g}>
+                        {g}
                       </option>
                     ))}
                   </select>

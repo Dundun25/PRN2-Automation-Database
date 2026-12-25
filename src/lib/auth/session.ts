@@ -83,7 +83,7 @@ export async function verifySessionDetails(
     const username = typeof payload.username === 'string' ? payload.username : '';
     const displayName = typeof payload.displayName === 'string' ? payload.displayName : '';
     const role = payload.role as UserRole;
-    const shift = typeof payload.shift === 'string' ? payload.shift : 'Shift 1';
+    const shift = typeof payload.shift === 'string' ? payload.shift : 'Group A';
     const iat = typeof payload.iat === 'number' ? payload.iat : 0;
     const exp = typeof payload.exp === 'number' ? payload.exp : 0;
     const absExp = typeof payload.absExp === 'number' ? payload.absExp : exp;

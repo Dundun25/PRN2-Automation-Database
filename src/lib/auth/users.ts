@@ -26,7 +26,7 @@ async function getDemoUsers(): Promise<StoredDemoUser[]> {
         username: 'admin',
         displayName: 'Administrator',
         role: 'admin',
-        shift: 'Shift 1',
+        shift: 'Group A',
         active: true,
         passwordHash: adminHash,
         createdAt: new Date().toISOString(),
@@ -66,7 +66,7 @@ export async function ensureDefaultAdminUser(): Promise<void> {
       username: 'admin',
       displayName: 'Administrator',
       role: 'admin',
-      shift: 'Shift 1',
+      shift: 'Group A',
       passwordHash,
       active: 1,
     })
@@ -188,7 +188,7 @@ export async function createUserAccount(input: {
   const passwordHash = await bcrypt.hash(input.password, 10);
   const id = genUserId();
   const role = normalizeRole(input.role);
-  const shift = input.shift.trim() || 'Shift 1';
+  const shift = input.shift.trim() || 'Group A';
   const displayName = input.displayName.trim();
 
   if (!isDatabaseConfigured()) {

@@ -111,7 +111,7 @@ export const users = pgTable('users', {
   username: text('username').notNull().unique(),
   displayName: text('display_name').notNull(),
   role: text('role').notNull().default('engineer'), // 'admin' | 'supervisor' | 'engineer'
-  shift: text('shift').notNull().default('Shift 1'),
+  shift: text('shift').notNull().default('Group A'),
   passwordHash: text('password_hash').notNull(),
   active: integer('active').notNull().default(1),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
