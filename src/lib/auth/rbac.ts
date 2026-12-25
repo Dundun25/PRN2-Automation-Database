@@ -41,7 +41,7 @@ export function formatActorLabel(
 ): string {
   const eventShift = getShiftByWibTime(date);
   const group = (user.shift || '').trim();
-  const isGroupLabel = /^group\s+/i.test(group);
+  const isGroupLabel = /^(group\s+|non-shift$)/i.test(group);
   if (isGroupLabel) {
     return `${user.displayName} (${group} • ${eventShift})`;
   }

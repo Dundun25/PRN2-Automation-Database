@@ -17,11 +17,12 @@ const ROLE_OPTIONS: Array<{ value: UserRole; label: string }> = [
   { value: 'admin', label: 'Admin' },
 ];
 
-const GROUP_OPTIONS = ['Group A', 'Group B', 'Group C'];
+const GROUP_OPTIONS = ['Group A', 'Group B', 'Group C', 'Non-Shift'];
 
 function normalizeGroupOption(raw: string): string {
   if (GROUP_OPTIONS.includes(raw)) return raw;
   const lower = (raw || '').trim().toLowerCase();
+  if (lower === 'non-shift') return 'Non-Shift';
   if (lower === 'shift 2' || lower === 'group b') return 'Group B';
   if (lower === 'shift 3' || lower === 'group c') return 'Group C';
   return 'Group A';
