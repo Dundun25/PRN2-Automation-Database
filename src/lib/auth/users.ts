@@ -40,6 +40,7 @@ function normalizeRole(role: string): UserRole {
   const r = role.trim().toLowerCase();
   if (r === 'admin') return 'admin';
   if (r === 'engineer') return 'engineer';
+  if (r === 'visitor') return 'visitor';
   return 'technician';
 }
 

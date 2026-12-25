@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   canCancelCheckOut,
+  canCheckOutIn,
   canCreateOrEditNode,
   canManageUsers,
   canMoveOrDeleteNode,
@@ -115,6 +116,7 @@ export function PRN2WorkspaceApp({
   const [status, setStatus] = useState<SystemStatus>(initialStatus);
 
   const isAdmin = currentUser.role === 'admin';
+  const allowCheckOutIn = canCheckOutIn(currentUser.role);
   const allowEdit = canCreateOrEditNode(currentUser.role);
   const allowMoveDelete = canMoveOrDeleteNode(currentUser.role);
   const allowRestore = canRestoreVersion(currentUser.role);
@@ -2050,55 +2052,56 @@ export function PRN2WorkspaceApp({
                             </button>
                           )}
 
-                          {selectedNode.status === 'checked_out' ? (
-                            canCancelCheckOut(currentUser, selectedNode.checkedOutBy) && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setCheckInModal({
-                                      nodeId: selectedNode.id,
-                                      version: getNextVersionString(selectedNode.currentVersion),
-                                      engineer: actorLabel,
-                                      note: selectedNode.checkedOutNote || '',
-                                      file: null,
-                                      bypassExtension: false,
-                                      uploadPct: 0,
-                                      uploading: false,
-                                    })
-                                  }
-                                  className="btn-crimson"
-                                >
-                                  Check-In
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => handleCancelCheckOut(selectedNode.id)}
-                                  className="btn-outline"
-                                >
-                                  {currentUser.role === 'admin' &&
-                                  selectedNode.checkedOutBy?.toLowerCase() !== actorLabel.toLowerCase()
-                                    ? 'Force Unlock'
-                                    : 'Batalkan Lock'}
-                                </button>
-                              </>
-                            )
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setCheckOutModal({
-                                  nodeId: selectedNode.id,
-                                  engineer: actorLabel,
-                                  note: '',
-                                })
-                              }
-                              className="btn-crimson"
-                            >
-                              Check-Out
-                            </button>
-                          )}
+                          {allowCheckOutIn &&
+                            (selectedNode.status === 'checked_out' ? (
+                              canCancelCheckOut(currentUser, selectedNode.checkedOutBy) && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setCheckInModal({
+                                        nodeId: selectedNode.id,
+                                        version: getNextVersionString(selectedNode.currentVersion),
+                                        engineer: actorLabel,
+                                        note: selectedNode.checkedOutNote || '',
+                                        file: null,
+                                        bypassExtension: false,
+                                        uploadPct: 0,
+                                        uploading: false,
+                                      })
+                                    }
+                                    className="btn-crimson"
+                                  >
+                                    Check-In
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => handleCancelCheckOut(selectedNode.id)}
+                                    className="btn-outline"
+                                  >
+                                    {currentUser.role === 'admin' &&
+                                    selectedNode.checkedOutBy?.toLowerCase() !== actorLabel.toLowerCase()
+                                      ? 'Force Unlock'
+                                      : 'Batalkan Lock'}
+                                  </button>
+                                </>
+                              )
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setCheckOutModal({
+                                    nodeId: selectedNode.id,
+                                    engineer: actorLabel,
+                                    note: '',
+                                  })
+                                }
+                                className="btn-crimson"
+                              >
+                                Check-Out
+                              </button>
+                            ))}
 
                           <button
                             type="button"

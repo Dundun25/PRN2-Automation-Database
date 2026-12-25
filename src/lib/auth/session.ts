@@ -88,7 +88,7 @@ export async function verifySessionDetails(
     const exp = typeof payload.exp === 'number' ? payload.exp : 0;
     const absExp = typeof payload.absExp === 'number' ? payload.absExp : exp;
 
-    if (!id || !username || !['admin', 'engineer', 'technician'].includes(role)) {
+    if (!id || !username || !['admin', 'engineer', 'technician', 'visitor'].includes(role)) {
       return null;
     }
 

@@ -1,5 +1,9 @@
 import { NextResponse } from 'next/server';
-import { canCancelCheckOut } from '@/lib/auth/rbac';
+import {
+  canCancelCheckOut,
+  canCheckOutIn,
+  canCreateOrEditNode,
+} from '@/lib/auth/rbac';
 import { getSessionUser } from '@/lib/auth/session';
 import {
   buildStandardProgramFileName,
@@ -34,6 +38,13 @@ export async function POST(
       bypassExtension?: boolean;
       isInitial?: boolean;
     };
+
+    if (body.isInitial ? !canCreateOrEditNode(user.role) : !canCheckOutIn(user.role)) {
+      return NextResponse.json(
+        { error: 'Akses ditolak. Role Anda tidak diizinkan mengunggah file program.' },
+        { status: 403 }
+      );
+    }
 
     const all = await listAllNodes();
     const eq = all.find((n) => n.id === id && n.kind === 'equipment');

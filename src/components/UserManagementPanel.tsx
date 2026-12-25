@@ -11,6 +11,7 @@ interface Props {
 }
 
 const ROLE_OPTIONS: Array<{ value: UserRole; label: string }> = [
+  { value: 'visitor', label: 'Visitor (Read & Download)' },
   { value: 'technician', label: 'Technician' },
   { value: 'engineer', label: 'Engineer' },
   { value: 'admin', label: 'Admin' },

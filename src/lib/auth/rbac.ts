@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'engineer' | 'technician';
+export type UserRole = 'admin' | 'engineer' | 'technician' | 'visitor';
 
 export interface SessionUser {
   id: string;
@@ -20,6 +20,7 @@ export function formatActorLabel(user: Pick<SessionUser, 'displayName' | 'shift'
 export function getRoleLabel(role: UserRole): string {
   if (role === 'admin') return 'Admin';
   if (role === 'engineer') return 'Engineer';
+  if (role === 'visitor') return 'Visitor';
   return 'Technician';
 }
 
@@ -52,6 +53,7 @@ export function canCancelCheckOut(
   checkedOutBy?: string | null
 ): boolean {
   if (user.role === 'admin') return true;
+  if (!canCheckOutIn(user.role)) return false;
   if (!checkedOutBy) return false;
   const actor = formatActorLabel(user).toLowerCase();
   return checkedOutBy.trim().toLowerCase() === actor;
