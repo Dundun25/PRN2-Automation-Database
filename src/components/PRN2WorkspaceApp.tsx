@@ -432,7 +432,8 @@ export function PRN2WorkspaceApp({
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
       if (!resizerDragging.current) return;
-      setSidebarWidth(Math.min(500, Math.max(240, e.clientX)));
+      const scale = window.innerWidth >= 640 ? 1.1 : 1;
+      setSidebarWidth(Math.min(500, Math.max(240, Math.round(e.clientX / scale))));
     };
     const onUp = () => {
       resizerDragging.current = false;
@@ -1199,7 +1200,7 @@ export function PRN2WorkspaceApp({
 
   return (
     <div
-      className="h-screen flex flex-col overflow-hidden"
+      className="h-full flex flex-col overflow-hidden"
       onClick={() => {
         setHeaderMenuOpen(false);
         setProfileMenuOpen(false);
@@ -1480,15 +1481,15 @@ export function PRN2WorkspaceApp({
               />
             )}
 
-            {/* PLANT EXPLORER SIDEBAR — Sleek floating rounded Navy-Blue gradient panel */}
+            {/* PLANT EXPLORER SIDEBAR — Docked full-height Navy-Blue gradient panel */}
             <aside
               style={{ ['--sidebar-w' as string]: `${sidebarWidth}px` }}
               className={`navy-explorer fixed inset-y-0 left-0 z-40 overflow-hidden flex-shrink-0 w-[var(--sidebar-w)] ${
                 isResizing ? '' : 'prn2-sidebar-transition'
               } ${mobileDrawerOpen ? 'translate-x-0' : '-translate-x-full'} ${
                 sidebarOpen
-                  ? 'lg:static lg:my-3 lg:ml-3 lg:rounded-2xl lg:translate-x-0 lg:w-[var(--sidebar-w)] lg:opacity-100'
-                  : 'lg:static lg:my-3 lg:ml-0 lg:rounded-2xl lg:-translate-x-4 lg:w-0 lg:opacity-0 lg:border-r-0 lg:pointer-events-none'
+                  ? 'lg:static lg:translate-x-0 lg:w-[var(--sidebar-w)] lg:opacity-100'
+                  : 'lg:static lg:-translate-x-4 lg:w-0 lg:opacity-0 lg:border-r-0 lg:pointer-events-none'
               }`}
             >
               <div style={{ width: `${sidebarWidth}px` }} className="h-full flex flex-col">
@@ -1736,13 +1737,16 @@ export function PRN2WorkspaceApp({
                           {allEquips.map((eq) => {
                             const isHmi = eq.equipType === 'HMI';
                             const isLocked = eq.status === 'checked_out';
+                            const ancestorChain = getAncestors(eq.id).slice(0, -1);
+                            const parentNode = ancestorChain.length > 0 ? ancestorChain[ancestorChain.length - 1] : null;
+                            const masterParents = ancestorChain.slice(0, -1);
                             return (
                               <div
                                 key={eq.id}
                                 onClick={() => setSelectedNodeId(eq.id)}
                                 className="prn2-equip-row px-4 py-3 cursor-pointer flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-4"
                               >
-                                <div className="flex items-center gap-3.5 min-w-0 lg:w-[36%]">
+                                <div className="flex items-center gap-3.5 min-w-0 lg:w-[34%]">
                                   <div
                                     className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${
                                       isHmi ? 'prn2-icon-tile-hmi' : 'prn2-icon-tile-plc'
@@ -1758,22 +1762,42 @@ export function PRN2WorkspaceApp({
                                   </div>
                                 </div>
 
-                                <div className="min-w-0 lg:w-[26%]">
+                                <div className="min-w-0 lg:w-[24%]">
                                   <div className="text-[13px] font-medium truncate">{eq.model}</div>
                                   <div className="text-[11.5px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
                                     {eq.firmware}
                                   </div>
                                 </div>
 
-                                <div className="min-w-0 lg:w-[19%]">
-                                  <div className="font-mono text-[12.5px] font-medium truncate">{eq.ip}</div>
-                                  {eq.commSlot && eq.commSlot !== '-' && (
-                                    <span
-                                      className="inline-block mt-0.5 text-[10.5px] px-1.5 py-0.5 rounded-[5px] truncate max-w-full"
-                                      style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+                                <div className="min-w-0 lg:w-[23%]">
+                                  {parentNode ? (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setSelectedNodeId(parentNode.id);
+                                        setExpandedIds((prev) => {
+                                          const next = { ...prev };
+                                          for (const anc of ancestorChain) {
+                                            next[anc.id] = true;
+                                          }
+                                          return next;
+                                        });
+                                      }}
+                                      className="ra-link text-left max-w-full group"
                                     >
-                                      {eq.commSlot}
+                                      <FolderSymbolIcon symbol={parentNode.symbol} className="w-4 h-4 flex-shrink-0" />
+                                      <span className="text-[12.5px] font-semibold truncate">{parentNode.name}</span>
+                                    </button>
+                                  ) : (
+                                    <span className="text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
+                                      PRN2 Plant Root
                                     </span>
+                                  )}
+                                  {masterParents.length > 0 && (
+                                    <div className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                                      {masterParents.map((m) => m.name).join(' / ')}
+                                    </div>
                                   )}
                                 </div>
 

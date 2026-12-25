@@ -397,8 +397,20 @@
   box-sizing: border-box;
 }
 
+html {
+  height: 100%;
+  zoom: 1.1;
+}
+
+@media (max-width: 639px) {
+  html {
+    zoom: 1;
+  }
+}
+
 body {
   margin: 0;
+  height: 100%;
   background: var(--bg-canvas-grad);
   background-color: var(--bg-canvas);
   color: var(--text-primary);

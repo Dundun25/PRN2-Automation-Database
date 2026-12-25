@@ -57,7 +57,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="prn2-login-scene relative min-h-screen flex flex-col overflow-hidden select-none">
+    <div className="prn2-login-scene relative min-h-full flex-1 flex flex-col overflow-hidden select-none">
       {/* Soft drifting ambient light blobs */}
       <div
         aria-hidden="true"
