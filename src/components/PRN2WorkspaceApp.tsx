@@ -60,13 +60,6 @@ interface ToastItem {
   type: 'info' | 'success' | 'error';
 }
 
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'U';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
-
 function compressImageToDataUrl(file: File, maxWidth = 960, quality = 0.8): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -1212,15 +1205,12 @@ export function PRN2WorkspaceApp({
         setProfileMenuOpen(false);
       }}
     >
-      {/* 2px Crimson Accent Bar */}
-      <div style={{ backgroundColor: 'var(--crimson)' }} className="h-[2px] w-full flex-shrink-0" />
-
-      {/* TOP HEADER */}
+      {/* TOP HEADER — Rockwell Automation / Allen-Bradley proportions */}
       <header
         style={{ backgroundColor: 'var(--bg-topbar)', borderBottom: '1px solid var(--border-hairline)' }}
-        className="h-[52px] px-3.5 lg:px-5 flex items-center justify-between gap-4 flex-shrink-0 z-30"
+        className="h-16 px-4 lg:px-7 flex items-center justify-between gap-4 flex-shrink-0 z-30"
       >
-        <div className="flex items-center gap-3.5 min-w-0">
+        <div className="flex items-center gap-3 min-w-0">
           {activeTab === 'repo' && (
             <button
               type="button"
@@ -1233,20 +1223,20 @@ export function PRN2WorkspaceApp({
               }}
               title="Plant Explorer"
               aria-label="Toggle Plant Explorer"
-              className="btn-outline !h-8 !w-8 !p-0"
+              className="header-icon-btn -ml-1.5"
             >
-              <span className="flex flex-col items-start justify-center gap-[3.5px] w-4">
+              <span className="flex flex-col items-start justify-center gap-[4px] w-[18px]">
                 <span
-                  className="block h-[1.6px] rounded-full bg-current transition-all duration-200"
-                  style={{ width: sidebarOpen ? '15px' : '15px' }}
+                  className="block h-[1.7px] rounded-full bg-current transition-all duration-200"
+                  style={{ width: '18px' }}
                 />
                 <span
-                  className="block h-[1.6px] rounded-full bg-current transition-all duration-200"
-                  style={{ width: sidebarOpen ? '11px' : '15px' }}
+                  className="block h-[1.7px] rounded-full bg-current transition-all duration-200"
+                  style={{ width: sidebarOpen ? '13px' : '18px' }}
                 />
                 <span
-                  className="block h-[1.6px] rounded-full bg-current transition-all duration-200"
-                  style={{ width: sidebarOpen ? '15px' : '11px' }}
+                  className="block h-[1.7px] rounded-full bg-current transition-all duration-200"
+                  style={{ width: sidebarOpen ? '18px' : '13px' }}
                 />
               </span>
             </button>
@@ -1257,23 +1247,16 @@ export function PRN2WorkspaceApp({
               setSelectedNodeId(null);
               setActiveTab('repo');
             }}
-            className="flex items-center gap-2.5 cursor-pointer select-none group"
+            className="flex items-center gap-2.5 cursor-pointer select-none flex-shrink-0"
           >
-            <WingsLogo className="h-7 w-auto" />
-            <div className="leading-tight">
-              <div className="font-display font-bold text-[14px] tracking-[-0.015em]">
-                PRN2 Automation Database
-              </div>
-              <div
-                className="text-[10px] font-medium tracking-[0.06em] uppercase hidden sm:block"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                PT Prakarsa Alam Segar
-              </div>
+            <WingsLogo className="h-9 w-auto" />
+            <div className="font-display font-bold text-[15.5px] leading-[1.06] tracking-[-0.02em]" style={{ color: 'var(--crimson)' }}>
+              <div>PRN2</div>
+              <div>Automation</div>
             </div>
           </div>
 
-          <nav className="hidden md:flex items-center gap-0.5 ml-3">
+          <nav className="hidden md:flex items-center gap-6 lg:gap-7 ml-6 lg:ml-9">
             <button
               type="button"
               onClick={() => setActiveTab('repo')}
@@ -1292,7 +1275,7 @@ export function PRN2WorkspaceApp({
                   backgroundColor: 'var(--bg-subtle)',
                   color: 'var(--text-muted)',
                 }}
-                className="font-mono text-[10.5px] px-1.5 py-0.5 rounded-[4px]"
+                className="font-mono text-[11px] px-1.5 py-0.5 rounded-[4px]"
               >
                 {logs.length}
               </span>
@@ -1312,7 +1295,7 @@ export function PRN2WorkspaceApp({
                     backgroundColor: 'var(--bg-subtle)',
                     color: 'var(--text-muted)',
                   }}
-                  className="font-mono text-[10.5px] px-1.5 py-0.5 rounded-[4px]"
+                  className="font-mono text-[11px] px-1.5 py-0.5 rounded-[4px]"
                 >
                   {usersList.length}
                 </span>
@@ -1321,21 +1304,23 @@ export function PRN2WorkspaceApp({
           </nav>
         </div>
 
-        <div className="flex items-center gap-2 flex-shrink-0">
+        <div className="flex items-center gap-1 flex-shrink-0">
           <button
             type="button"
             disabled={syncing}
             onClick={() => void refreshData(true)}
             title="Sinkronkan data"
             aria-label="Sinkronkan data"
-            className="btn-outline !h-8 !w-8 !p-0"
+            className="header-icon-btn"
           >
             <svg
-              className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`}
+              className={`w-[18px] h-[18px] ${syncing ? 'animate-spin' : ''}`}
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth="2"
+              strokeWidth="1.65"
+              strokeLinecap="round"
+              strokeLinejoin="round"
             >
               <path d="M21 12a9 9 0 1 1-2.64-6.36" />
               <polyline points="21 3 21 9 15 9" />
@@ -1347,14 +1332,14 @@ export function PRN2WorkspaceApp({
             onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
             title={theme === 'light' ? 'Dark mode' : 'Light mode'}
             aria-label="Toggle theme"
-            className="btn-outline !h-8 !w-8 !p-0"
+            className="header-icon-btn"
           >
             {theme === 'light' ? (
-              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
               </svg>
             ) : (
-              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="12" cy="12" r="5" />
                 <line x1="12" y1="1" x2="12" y2="3" />
                 <line x1="12" y1="21" x2="12" y2="23" />
@@ -1369,31 +1354,32 @@ export function PRN2WorkspaceApp({
           </button>
 
           <div
-            className="relative pl-2 ml-0.5 border-l"
-            style={{ borderColor: 'var(--border-hairline)' }}
+            className="relative"
             onClick={(e) => e.stopPropagation()}
           >
             <button
               type="button"
               onClick={() => setProfileMenuOpen((v) => !v)}
-              className="flex items-center gap-2 bg-transparent border-none cursor-pointer text-left px-1.5 py-1 rounded-[5px] transition-colors hover:bg-[var(--bg-row-hover)]"
+              title={currentUser.displayName}
+              aria-label="Profil pengguna"
+              className="flex items-center gap-2 h-9 px-2 rounded-full bg-transparent border-none cursor-pointer transition-colors hover:bg-[var(--bg-subtle)]"
+              style={{ color: 'var(--text-primary)' }}
             >
-              <div
-                style={{
-                  backgroundColor: 'var(--crimson-soft)',
-                  border: '1px solid var(--crimson)',
-                  color: 'var(--crimson)',
-                }}
-                className="w-7 h-7 rounded-full flex items-center justify-center font-semibold text-[11px] flex-shrink-0"
+              <svg
+                className="w-[19px] h-[19px] flex-shrink-0"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.65"
+                strokeLinecap="round"
+                strokeLinejoin="round"
               >
-                {getInitials(currentUser.displayName)}
-              </div>
-              <div className="hidden sm:block leading-tight">
-                <div className="font-semibold text-[12.5px]">{currentUser.displayName}</div>
-                <div style={{ color: 'var(--text-muted)' }} className="text-[10.5px]">
-                  {getRoleLabel(currentUser.role)} • {currentUser.shift}
-                </div>
-              </div>
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                <circle cx="12" cy="7" r="4" />
+              </svg>
+              <span className="hidden lg:inline text-[13.5px] font-medium max-w-[140px] truncate">
+                {currentUser.displayName}
+              </span>
             </button>
 
             {profileMenuOpen && (
@@ -1406,7 +1392,7 @@ export function PRN2WorkspaceApp({
                     {currentUser.displayName}
                   </div>
                   <div className="font-mono text-[11px] mt-0.5">
-                    @{currentUser.username} • {getRoleLabel(currentUser.role)}
+                    @{currentUser.username} • {getRoleLabel(currentUser.role)} • {currentUser.shift}
                   </div>
                 </div>
                 {allowManageUsers && (

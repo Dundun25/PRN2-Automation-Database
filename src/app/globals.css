@@ -545,14 +545,14 @@ h1, h2, h3, .font-display {
 
 .top-tab {
   position: relative;
-  height: 52px;
-  padding: 0 13px;
+  height: 64px;
+  padding: 0 2px;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 13px;
+  gap: 7px;
+  font-size: 14px;
   font-weight: 500;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   background: transparent;
   border: none;
   cursor: pointer;
@@ -562,12 +562,11 @@ h1, h2, h3, .font-display {
 .top-tab::after {
   content: '';
   position: absolute;
-  left: 10px;
-  right: 10px;
+  left: 0;
+  right: 0;
   bottom: 0;
-  height: 2px;
-  border-radius: 2px 2px 0 0;
-  background-color: var(--steel-blue);
+  height: 2.5px;
+  background-color: var(--crimson);
   transform: scaleX(0);
   transform-origin: center;
   transition: transform 0.22s var(--ease-out-expo);
@@ -581,6 +580,32 @@ h1, h2, h3, .font-display {
 }
 .top-tab.active::after {
   transform: scaleX(1);
+}
+
+.header-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 9999px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.12s var(--ease-out-expo);
+}
+.header-icon-btn:hover:not(:disabled) {
+  background-color: var(--bg-subtle);
+  color: var(--crimson);
+}
+.header-icon-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+.header-icon-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .status-dot {
