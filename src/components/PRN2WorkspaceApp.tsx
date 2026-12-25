@@ -133,6 +133,7 @@ export function PRN2WorkspaceApp({
   const [logSearch, setLogSearch] = useState('');
   const [sidebarWidth, setSidebarWidth] = useState(324);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [isResizing, setIsResizing] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -442,6 +443,7 @@ export function PRN2WorkspaceApp({
     };
     const onUp = () => {
       resizerDragging.current = false;
+      setIsResizing(false);
       document.body.style.userSelect = '';
       document.body.style.cursor = '';
     };
@@ -1139,8 +1141,14 @@ export function PRN2WorkspaceApp({
                   className="w-4 h-4 flex items-center justify-center opacity-75 hover:opacity-100 bg-transparent border-none text-inherit cursor-pointer flex-shrink-0"
                 >
                   {subKids.length > 0 ? (
-                    <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                      {isExpanded ? <polyline points="6 9 12 15 18 9" /> : <polyline points="9 18 15 12 9 6" />}
+                    <svg
+                      className={`w-3.5 h-3.5 transition-transform duration-200 ${isExpanded ? 'rotate-90' : ''}`}
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                    >
+                      <polyline points="9 18 15 12 9 6" />
                     </svg>
                   ) : (
                     <span className="w-1.5 h-1.5 rounded-full bg-white/25 inline-block" />
@@ -1227,11 +1235,20 @@ export function PRN2WorkspaceApp({
               aria-label="Toggle Plant Explorer"
               className="btn-outline !h-8 !w-8 !p-0"
             >
-              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <line x1="3" y1="6" x2="21" y2="6" />
-                <line x1="3" y1="12" x2="21" y2="12" />
-                <line x1="3" y1="18" x2="21" y2="18" />
-              </svg>
+              <span className="flex flex-col items-start justify-center gap-[3.5px] w-4">
+                <span
+                  className="block h-[1.6px] rounded-full bg-current transition-all duration-200"
+                  style={{ width: sidebarOpen ? '15px' : '15px' }}
+                />
+                <span
+                  className="block h-[1.6px] rounded-full bg-current transition-all duration-200"
+                  style={{ width: sidebarOpen ? '11px' : '15px' }}
+                />
+                <span
+                  className="block h-[1.6px] rounded-full bg-current transition-all duration-200"
+                  style={{ width: sidebarOpen ? '15px' : '11px' }}
+                />
+              </span>
             </button>
           )}
 
@@ -1455,98 +1472,104 @@ export function PRN2WorkspaceApp({
 
             {/* PLANT EXPLORER SIDEBAR */}
             <aside
-              style={{ width: `${sidebarWidth}px` }}
-              className={`navy-explorer fixed inset-y-0 left-0 z-40 flex flex-col flex-shrink-0 transform transition-transform duration-200 ${
-                mobileDrawerOpen ? 'translate-x-0' : '-translate-x-full'
-              } ${sidebarOpen ? 'lg:static lg:translate-x-0' : 'lg:hidden'}`}
+              style={{ ['--sidebar-w' as string]: `${sidebarWidth}px` }}
+              className={`navy-explorer fixed inset-y-0 left-0 z-40 overflow-hidden flex-shrink-0 w-[var(--sidebar-w)] ${
+                isResizing ? '' : 'prn2-sidebar-transition'
+              } ${mobileDrawerOpen ? 'translate-x-0' : '-translate-x-full'} ${
+                sidebarOpen
+                  ? 'lg:static lg:translate-x-0 lg:w-[var(--sidebar-w)] lg:opacity-100'
+                  : 'lg:static lg:-translate-x-4 lg:w-0 lg:opacity-0 lg:border-r-0 lg:pointer-events-none'
+              }`}
             >
-              <div
-                style={{ backgroundColor: 'var(--navy-header)', borderBottom: '1px solid var(--navy-border)' }}
-                className="px-3.5 py-3 space-y-2.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-white/85">
-                    Plant Explorer
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    {allowEdit && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => openCreateFolder()}
-                          className="navy-toolbar-btn"
-                        >
-                          + Item
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openCreateEquipment()}
-                          className="navy-toolbar-btn crimson"
-                        >
-                          + PLC/HMI
-                        </button>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const anyCollapsed = allFolders.some((f) => !expandedIds[f.id]);
-                        const next: Record<string, boolean> = {};
-                        allFolders.forEach((f) => {
-                          next[f.id] = anyCollapsed;
-                        });
-                        setExpandedIds(next);
-                      }}
-                      className="navy-toolbar-btn !px-1.5"
-                      title="Expand / Collapse"
-                    >
-                      <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                        <polyline points="7 15 12 20 17 15" />
-                        <polyline points="7 9 12 4 17 9" />
-                      </svg>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="relative">
-                  <input
-                    type="text"
-                    value={treeSearch}
-                    onChange={(e) => setTreeSearch(e.target.value)}
-                    placeholder="Cari Area, Panel, PLC, IP..."
-                    style={{
-                      backgroundColor: 'rgba(255,255,255,0.09)',
-                      border: '1px solid rgba(255,255,255,0.18)',
-                    }}
-                    className="w-full h-8 px-3 pr-7 rounded-[3px] text-[12.5px] text-white placeholder-white/50 focus:outline-none focus:border-white/50"
-                  />
-                  {treeSearch && (
-                    <button
-                      type="button"
-                      onClick={() => setTreeSearch('')}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-white/70 hover:text-white text-xs bg-transparent border-none cursor-pointer"
-                    >
-                      ✕
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex-1 overflow-y-auto p-2.5 space-y-0.5">
+              <div style={{ width: `${sidebarWidth}px` }} className="h-full flex flex-col">
                 <div
-                  onClick={() => {
-                    setSelectedNodeId(null);
-                    setMobileDrawerOpen(false);
-                  }}
-                  className={`tree-node-row ${selectedNodeId === null ? 'active' : ''} mb-1`}
+                  style={{ backgroundColor: 'var(--navy-header)', borderBottom: '1px solid var(--navy-border)' }}
+                  className="px-3.5 py-3 space-y-2.5"
                 >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <FolderSymbolIcon symbol="area" />
-                    <span className="text-[12.5px] font-semibold truncate">PRN2 Plant Root</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-white/85">
+                      Plant Explorer
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {allowEdit && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openCreateFolder()}
+                            className="navy-toolbar-btn"
+                          >
+                            + Item
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openCreateEquipment()}
+                            className="navy-toolbar-btn crimson"
+                          >
+                            + PLC/HMI
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const anyCollapsed = allFolders.some((f) => !expandedIds[f.id]);
+                          const next: Record<string, boolean> = {};
+                          allFolders.forEach((f) => {
+                            next[f.id] = anyCollapsed;
+                          });
+                          setExpandedIds(next);
+                        }}
+                        className="navy-toolbar-btn !px-1.5"
+                        title="Expand / Collapse"
+                      >
+                        <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                          <polyline points="7 15 12 20 17 15" />
+                          <polyline points="7 9 12 4 17 9" />
+                        </svg>
+                      </button>
+                    </div>
                   </div>
-                  <span className="font-mono text-[10.5px] opacity-75">{allEquips.length} eq</span>
+
+                  <div className="relative">
+                    <input
+                      type="text"
+                      value={treeSearch}
+                      onChange={(e) => setTreeSearch(e.target.value)}
+                      placeholder="Cari Area, Panel, PLC, IP..."
+                      style={{
+                        backgroundColor: 'rgba(255,255,255,0.09)',
+                        border: '1px solid rgba(255,255,255,0.18)',
+                      }}
+                      className="w-full h-8 px-3 pr-7 rounded-[4px] text-[12.5px] text-white placeholder-white/50 focus:outline-none focus:border-white/50 transition-colors"
+                    />
+                    {treeSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setTreeSearch('')}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-white/70 hover:text-white text-xs bg-transparent border-none cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
                 </div>
-                {renderTreeBranch(null)}
+
+                <div className="flex-1 overflow-y-auto p-2.5 space-y-0.5">
+                  <div
+                    onClick={() => {
+                      setSelectedNodeId(null);
+                      setMobileDrawerOpen(false);
+                    }}
+                    className={`tree-node-row ${selectedNodeId === null ? 'active' : ''} mb-1`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FolderSymbolIcon symbol="area" />
+                      <span className="text-[12.5px] font-semibold truncate">PRN2 Plant Root</span>
+                    </div>
+                    <span className="font-mono text-[10.5px] opacity-75">{allEquips.length} eq</span>
+                  </div>
+                  {renderTreeBranch(null)}
+                </div>
               </div>
             </aside>
 
@@ -1555,11 +1578,12 @@ export function PRN2WorkspaceApp({
               <div
                 onMouseDown={(e) => {
                   resizerDragging.current = true;
+                  setIsResizing(true);
                   document.body.style.userSelect = 'none';
                   document.body.style.cursor = 'col-resize';
                   e.preventDefault();
                 }}
-                className="sidebar-resizer hidden lg:block"
+                className={`sidebar-resizer hidden lg:block ${isResizing ? 'dragging' : ''}`}
               />
             )}
 
@@ -1888,7 +1912,7 @@ export function PRN2WorkspaceApp({
                               <div
                                 key={sf.id}
                                 onClick={() => setSelectedNodeId(sf.id)}
-                                className="ra-card p-3.5 cursor-pointer hover:border-[var(--steel-blue)] space-y-1.5"
+                                className="ra-card prn2-hover-card p-3.5 cursor-pointer space-y-1.5"
                               >
                                 <div className="flex items-center justify-between gap-2">
                                   <span className="inline-flex items-center gap-2 font-semibold text-[13px] truncate">
