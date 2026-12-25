@@ -123,16 +123,8 @@ export function PRN2WorkspaceApp({
   const allowManageUsers = canManageUsers(currentUser.role);
   const actorLabel = formatActorLabel(currentUser);
 
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(
-    initialNodes.find((n) => n.kind === 'equipment')?.id || null
-  );
-  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>(() => {
-    const map: Record<string, boolean> = {};
-    for (const n of initialNodes) {
-      if (n.kind === 'folder') map[n.id] = true;
-    }
-    return map;
-  });
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
   const [activeTab, setActiveTab] = useState<'repo' | 'log' | 'users'>('repo');
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
@@ -140,6 +132,7 @@ export function PRN2WorkspaceApp({
   const [logFilter, setLogFilter] = useState<'ALL' | ActivityCategory>('ALL');
   const [logSearch, setLogSearch] = useState('');
   const [sidebarWidth, setSidebarWidth] = useState(324);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -1220,17 +1213,27 @@ export function PRN2WorkspaceApp({
         className="h-[58px] px-4 lg:px-6 flex items-center justify-between gap-4 flex-shrink-0 z-30"
       >
         <div className="flex items-center gap-5 min-w-0">
-          <button
-            type="button"
-            onClick={() => setMobileDrawerOpen((v) => !v)}
-            className="lg:hidden btn-outline !h-8 !w-8 !p-0"
-          >
-            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-              <line x1="3" y1="6" x2="21" y2="6" />
-              <line x1="3" y1="12" x2="21" y2="12" />
-              <line x1="3" y1="18" x2="21" y2="18" />
-            </svg>
-          </button>
+          {activeTab === 'repo' && (
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+                  setSidebarOpen((v) => !v);
+                } else {
+                  setMobileDrawerOpen((v) => !v);
+                }
+              }}
+              title="Plant Explorer"
+              aria-label="Toggle Plant Explorer"
+              className="btn-outline !h-8 !w-8 !p-0"
+            >
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <line x1="3" y1="6" x2="21" y2="6" />
+                <line x1="3" y1="12" x2="21" y2="12" />
+                <line x1="3" y1="18" x2="21" y2="18" />
+              </svg>
+            </button>
+          )}
 
           <div
             onClick={() => {
@@ -1433,9 +1436,9 @@ export function PRN2WorkspaceApp({
             {/* PLANT EXPLORER SIDEBAR */}
             <aside
               style={{ width: `${sidebarWidth}px` }}
-              className={`navy-explorer fixed lg:static inset-y-0 left-0 z-40 flex flex-col flex-shrink-0 transform transition-transform duration-200 ${
-                mobileDrawerOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-              }`}
+              className={`navy-explorer fixed inset-y-0 left-0 z-40 flex flex-col flex-shrink-0 transform transition-transform duration-200 ${
+                mobileDrawerOpen ? 'translate-x-0' : '-translate-x-full'
+              } ${sidebarOpen ? 'lg:static lg:translate-x-0' : 'lg:hidden'}`}
             >
               <div
                 style={{ backgroundColor: 'var(--navy-header)', borderBottom: '1px solid var(--navy-border)' }}
@@ -1528,15 +1531,17 @@ export function PRN2WorkspaceApp({
             </aside>
 
             {/* RESIZER */}
-            <div
-              onMouseDown={(e) => {
-                resizerDragging.current = true;
-                document.body.style.userSelect = 'none';
-                document.body.style.cursor = 'col-resize';
-                e.preventDefault();
-              }}
-              className="sidebar-resizer hidden lg:block"
-            />
+            {sidebarOpen && (
+              <div
+                onMouseDown={(e) => {
+                  resizerDragging.current = true;
+                  document.body.style.userSelect = 'none';
+                  document.body.style.cursor = 'col-resize';
+                  e.preventDefault();
+                }}
+                className="sidebar-resizer hidden lg:block"
+              />
+            )}
 
             {/* RIGHT WORKSPACE */}
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-7">
