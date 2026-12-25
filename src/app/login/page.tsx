@@ -60,23 +60,28 @@ export default function LoginPage() {
       className="min-h-screen flex flex-col"
       style={{ backgroundColor: 'var(--bg-canvas)' }}
     >
-      {/* 3px Crimson Accent Bar */}
-      <div style={{ backgroundColor: 'var(--crimson)' }} className="h-[3px] w-full flex-shrink-0" />
+      {/* 2px Crimson Accent Bar */}
+      <div style={{ backgroundColor: 'var(--crimson)' }} className="h-[2px] w-full flex-shrink-0" />
 
       <div className="flex-1 flex items-center justify-center p-4">
-        <div className="ra-card w-full max-w-[400px] overflow-hidden shadow-sm">
+        <div className="ra-card prn2-modal-card w-full max-w-[390px] overflow-hidden">
           <div
-            className="px-6 py-5 border-b flex items-center gap-3.5"
+            className="px-6 py-5 border-b flex items-center gap-3"
             style={{
               backgroundColor: 'var(--bg-topbar)',
               borderColor: 'var(--border-hairline)',
             }}
           >
-            <WingsLogo />
+            <WingsLogo className="h-8 w-auto" />
             <div className="leading-tight">
-              <h1 className="font-bold text-[15.5px] tracking-tight">PRN2 Automation Database</h1>
-              <div className="text-[11px] font-medium tracking-wide" style={{ color: 'var(--text-muted)' }}>
-                PT PRAKARSA ALAM SEGAR
+              <h1 className="font-display font-bold text-[15px] tracking-[-0.015em]">
+                PRN2 Automation Database
+              </h1>
+              <div
+                className="text-[10px] font-medium tracking-[0.06em] uppercase mt-0.5"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                PT Prakarsa Alam Segar
               </div>
             </div>
           </div>

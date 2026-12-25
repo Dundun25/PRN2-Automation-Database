@@ -114,7 +114,7 @@ export function AutocompleteInput({
 
       {showDropdown && (
         <div
-          className="absolute left-0 right-0 top-full mt-1 z-[60] rounded-[3px] overflow-hidden max-h-[210px] overflow-y-auto"
+          className="prn2-dropdown absolute left-0 right-0 top-full mt-1 z-[60] rounded-[6px] overflow-hidden max-h-[210px] overflow-y-auto"
           style={{
             backgroundColor: 'var(--bg-surface, var(--bg-card))',
             border: '1px solid var(--border-strong, var(--border-input))',

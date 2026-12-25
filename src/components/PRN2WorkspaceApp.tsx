@@ -1204,15 +1204,15 @@ export function PRN2WorkspaceApp({
         setProfileMenuOpen(false);
       }}
     >
-      {/* 3px Crimson Accent Bar */}
-      <div style={{ backgroundColor: 'var(--crimson)' }} className="h-[3px] w-full flex-shrink-0" />
+      {/* 2px Crimson Accent Bar */}
+      <div style={{ backgroundColor: 'var(--crimson)' }} className="h-[2px] w-full flex-shrink-0" />
 
       {/* TOP HEADER */}
       <header
         style={{ backgroundColor: 'var(--bg-topbar)', borderBottom: '1px solid var(--border-hairline)' }}
-        className="h-[58px] px-4 lg:px-6 flex items-center justify-between gap-4 flex-shrink-0 z-30"
+        className="h-[52px] px-3.5 lg:px-5 flex items-center justify-between gap-4 flex-shrink-0 z-30"
       >
-        <div className="flex items-center gap-5 min-w-0">
+        <div className="flex items-center gap-3.5 min-w-0">
           {activeTab === 'repo' && (
             <button
               type="button"
@@ -1240,24 +1240,29 @@ export function PRN2WorkspaceApp({
               setSelectedNodeId(null);
               setActiveTab('repo');
             }}
-            className="flex items-center gap-3 cursor-pointer select-none"
+            className="flex items-center gap-2.5 cursor-pointer select-none group"
           >
-            <WingsLogo />
+            <WingsLogo className="h-7 w-auto" />
             <div className="leading-tight">
-              <div className="font-bold text-[15px] tracking-tight">PRN2 Automation Database</div>
-              <div className="text-[11px] font-medium tracking-wide hidden sm:block" style={{ color: 'var(--text-muted)' }}>
-                PT PRAKARSA ALAM SEGAR
+              <div className="font-display font-bold text-[14px] tracking-[-0.015em]">
+                PRN2 Automation Database
+              </div>
+              <div
+                className="text-[10px] font-medium tracking-[0.06em] uppercase hidden sm:block"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                PT Prakarsa Alam Segar
               </div>
             </div>
           </div>
 
-          <nav className="hidden md:flex items-center gap-1 ml-2">
+          <nav className="hidden md:flex items-center gap-0.5 ml-3">
             <button
               type="button"
               onClick={() => setActiveTab('repo')}
               className={`top-tab ${activeTab === 'repo' ? 'active' : ''}`}
             >
-              <span>Component Repository</span>
+              <span>Repository</span>
             </button>
             <button
               type="button"
@@ -1269,9 +1274,8 @@ export function PRN2WorkspaceApp({
                 style={{
                   backgroundColor: 'var(--bg-subtle)',
                   color: 'var(--text-muted)',
-                  border: '1px solid var(--border-hairline)',
                 }}
-                className="font-mono text-[11px] px-1.5 rounded-[2px]"
+                className="font-mono text-[10.5px] px-1.5 py-0.5 rounded-[4px]"
               >
                 {logs.length}
               </span>
@@ -1290,9 +1294,8 @@ export function PRN2WorkspaceApp({
                   style={{
                     backgroundColor: 'var(--bg-subtle)',
                     color: 'var(--text-muted)',
-                    border: '1px solid var(--border-hairline)',
                   }}
-                  className="font-mono text-[11px] px-1.5 rounded-[2px]"
+                  className="font-mono text-[10.5px] px-1.5 py-0.5 rounded-[4px]"
                 >
                   {usersList.length}
                 </span>
@@ -1301,29 +1304,14 @@ export function PRN2WorkspaceApp({
           </nav>
         </div>
 
-        <div className="flex items-center gap-2.5 flex-shrink-0">
-          {/* Compact Storage/DB Status Pill */}
-          <span
-            className="hidden xl:inline-flex items-center gap-1.5 px-2 py-1 rounded-[2px] font-mono text-[11px]"
-            style={{
-              backgroundColor: 'var(--bg-subtle)',
-              border: '1px solid var(--border-hairline)',
-              color: 'var(--text-muted)',
-            }}
-            title={`DB: ${status.databaseConnected ? 'Neon Postgres' : 'Local Demo'} • Drive: ${status.driveConnected ? 'Connected' : 'Not Configured'}`}
-          >
-            <span className={`status-dot ${status.databaseConnected ? 'dot-synced' : 'dot-info'}`} />
-            <span>{status.databaseConnected ? 'Neon DB' : 'Demo DB'}</span>
-            <span>•</span>
-            <span>{status.driveConnected ? 'Drive OK' : 'Drive Local'}</span>
-          </span>
-
+        <div className="flex items-center gap-2 flex-shrink-0">
           <button
             type="button"
             disabled={syncing}
             onClick={() => void refreshData(true)}
-            title="Sinkronkan status terbaru"
-            className="btn-outline !h-8 !w-8 !p-0 text-xs"
+            title="Sinkronkan data"
+            aria-label="Sinkronkan data"
+            className="btn-outline !h-8 !w-8 !p-0"
           >
             <svg
               className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`}
@@ -1340,29 +1328,51 @@ export function PRN2WorkspaceApp({
           <button
             type="button"
             onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
-            className="btn-outline !h-8 !px-2.5 text-xs"
+            title={theme === 'light' ? 'Dark mode' : 'Light mode'}
+            aria-label="Toggle theme"
+            className="btn-outline !h-8 !w-8 !p-0"
           >
-            {theme === 'light' ? 'Light' : 'Dark'}
+            {theme === 'light' ? (
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+              </svg>
+            ) : (
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="5" />
+                <line x1="12" y1="1" x2="12" y2="3" />
+                <line x1="12" y1="21" x2="12" y2="23" />
+                <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+                <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+                <line x1="1" y1="12" x2="3" y2="12" />
+                <line x1="21" y1="12" x2="23" y2="12" />
+                <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+                <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+              </svg>
+            )}
           </button>
 
           <div
-            className="relative pl-2.5 border-l"
+            className="relative pl-2 ml-0.5 border-l"
             style={{ borderColor: 'var(--border-hairline)' }}
             onClick={(e) => e.stopPropagation()}
           >
             <button
               type="button"
               onClick={() => setProfileMenuOpen((v) => !v)}
-              className="flex items-center gap-2 bg-transparent border-none cursor-pointer text-left p-0"
+              className="flex items-center gap-2 bg-transparent border-none cursor-pointer text-left px-1.5 py-1 rounded-[5px] transition-colors hover:bg-[var(--bg-row-hover)]"
             >
               <div
-                style={{ border: '1.5px solid var(--crimson)', color: 'var(--crimson)' }}
-                className="w-7 h-7 rounded-full flex items-center justify-center font-bold text-[11px]"
+                style={{
+                  backgroundColor: 'var(--crimson-soft)',
+                  border: '1px solid var(--crimson)',
+                  color: 'var(--crimson)',
+                }}
+                className="w-7 h-7 rounded-full flex items-center justify-center font-semibold text-[11px] flex-shrink-0"
               >
                 {getInitials(currentUser.displayName)}
               </div>
-              <div className="hidden sm:block leading-tight text-xs">
-                <div className="font-semibold">{currentUser.displayName}</div>
+              <div className="hidden sm:block leading-tight">
+                <div className="font-semibold text-[12.5px]">{currentUser.displayName}</div>
                 <div style={{ color: 'var(--text-muted)' }} className="text-[10.5px]">
                   {getRoleLabel(currentUser.role)} • {currentUser.shift}
                 </div>
@@ -1370,15 +1380,15 @@ export function PRN2WorkspaceApp({
             </button>
 
             {profileMenuOpen && (
-              <div className="header-dropdown right-0 mt-2">
+              <div className="header-dropdown right-0 mt-1.5">
                 <div
-                  className="px-3 py-2 border-b text-[11.5px]"
+                  className="px-3.5 py-2.5 border-b text-[11.5px]"
                   style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
                 >
-                  <div className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+                  <div className="font-semibold text-[12.5px]" style={{ color: 'var(--text-primary)' }}>
                     {currentUser.displayName}
                   </div>
-                  <div className="font-mono text-[11px]">
+                  <div className="font-mono text-[11px] mt-0.5">
                     @{currentUser.username} • {getRoleLabel(currentUser.role)}
                   </div>
                 </div>
@@ -1392,7 +1402,7 @@ export function PRN2WorkspaceApp({
                       void refreshUsers();
                     }}
                   >
-                    <span>User Management</span>
+                    <span>Users</span>
                   </button>
                 )}
                 <button
@@ -1405,6 +1415,16 @@ export function PRN2WorkspaceApp({
                 >
                   <span>Ganti Password</span>
                 </button>
+                <div className="my-1 border-t" style={{ borderColor: 'var(--border-hairline)' }} />
+                <div
+                  className="px-3.5 py-1.5 flex items-center gap-1.5 font-mono text-[10.5px]"
+                  style={{ color: 'var(--text-subtle)' }}
+                >
+                  <span className={`status-dot ${status.databaseConnected ? 'dot-synced' : 'dot-info'}`} />
+                  <span>{status.databaseConnected ? 'Neon' : 'Demo'}</span>
+                  <span>•</span>
+                  <span>{status.driveConnected ? 'Drive' : 'Local'}</span>
+                </div>
                 <div className="my-1 border-t" style={{ borderColor: 'var(--border-hairline)' }} />
                 <button
                   type="button"
@@ -1545,7 +1565,7 @@ export function PRN2WorkspaceApp({
 
             {/* RIGHT WORKSPACE */}
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-7">
-              <div className="max-w-[1220px] mx-auto space-y-5">
+              <div key={selectedNodeId ?? 'root'} className="max-w-[1220px] mx-auto space-y-5 prn2-view-enter">
                 {/* BREADCRUMB */}
                 {selectedNode && (
                   <div className="flex flex-wrap items-center gap-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
@@ -3313,7 +3333,7 @@ export function PRN2WorkspaceApp({
         {toasts.map((t) => (
           <div
             key={t.id}
-            className="ra-card px-4 py-2.5 shadow-lg flex items-center gap-2.5 text-[12.5px] pointer-events-auto max-w-sm"
+            className="ra-card prn2-toast px-4 py-2.5 shadow-lg flex items-center gap-2.5 text-[12.5px] pointer-events-auto max-w-sm"
             style={{
               borderLeft: `3px solid ${
                 t.type === 'error' ? 'var(--crimson)' : t.type === 'success' ? 'var(--dot-green)' : 'var(--steel-blue)'
