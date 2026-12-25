@@ -1,7 +1,14 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { getRoleLabel, type SessionUser, type UserRecord, type UserRole } from '@/lib/auth/rbac';
+import {
+  applyTableFilters,
+  buildFilterOptions,
+  FilterBar,
+  type ActiveFilter,
+  type FilterFieldDef,
+} from './FilterBar';
 
 interface Props {
   currentUser: SessionUser;
@@ -30,7 +37,8 @@ function normalizeGroupOption(raw: string): string {
 
 export function UserManagementPanel({ currentUser, users, onRefresh, onToast }: Props) {
   const [busy, setBusy] = useState(false);
-  const [search, setSearch] = useState('');
+  const [userFilters, setUserFilters] = useState<ActiveFilter[]>([]);
+  const [usersOpen, setUsersOpen] = useState(true);
   const [modal, setModal] = useState<{
     mode: 'create' | 'edit';
     targetId: string | null;
@@ -43,11 +51,63 @@ export function UserManagementPanel({ currentUser, users, onRefresh, onToast }: 
   } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<UserRecord | null>(null);
 
-  const filtered = users.filter((u) => {
-    const q = search.trim().toLowerCase();
-    if (!q) return true;
-    return [u.username, u.displayName, u.role, u.shift].join(' ').toLowerCase().includes(q);
-  });
+  const userFilterFields = useMemo<FilterFieldDef[]>(() => {
+    const roleCounts = new Map<string, number>();
+    let activeCount = 0;
+    let inactiveCount = 0;
+    for (const u of users) {
+      roleCounts.set(u.role, (roleCounts.get(u.role) || 0) + 1);
+      if (u.active) activeCount += 1;
+      else inactiveCount += 1;
+    }
+    return [
+      {
+        key: 'role',
+        label: 'Role',
+        type: 'select',
+        options: ROLE_OPTIONS.map((r) => ({
+          value: r.value,
+          label: r.label,
+          count: roleCounts.get(r.value) || 0,
+        })).filter((o) => (o.count ?? 0) > 0),
+      },
+      {
+        key: 'group',
+        label: 'Group',
+        type: 'select',
+        options: buildFilterOptions(users.map((u) => normalizeGroupOption(u.shift))),
+      },
+      {
+        key: 'status',
+        label: 'Status',
+        type: 'select',
+        options: [
+          ...(activeCount > 0 ? [{ value: 'active', label: 'Aktif', count: activeCount }] : []),
+          ...(inactiveCount > 0 ? [{ value: 'inactive', label: 'Nonaktif', count: inactiveCount }] : []),
+        ],
+      },
+      {
+        key: 'query',
+        label: 'Nama / Username',
+        type: 'text',
+        placeholder: 'Username atau nama...',
+      },
+    ];
+  }, [users]);
+
+  const filtered = useMemo(
+    () =>
+      applyTableFilters(users, userFilters, {
+        role: (u, val) => u.role === val,
+        group: (u, val) => normalizeGroupOption(u.shift) === val,
+        status: (u, val) => (val === 'active' ? u.active : !u.active),
+        query: (u, val) => {
+          const q = val.toLowerCase();
+          return u.username.toLowerCase().includes(q) || u.displayName.toLowerCase().includes(q);
+        },
+      }),
+    [users, userFilters]
+  );
 
   const openCreate = () =>
     setModal({
@@ -171,36 +231,67 @@ export function UserManagementPanel({ currentUser, users, onRefresh, onToast }: 
             <h1 className="text-[20px] font-bold tracking-tight mt-0.5">User Management</h1>
           </div>
           <div className="flex items-center gap-2.5">
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari username, nama, role..."
-              className="ra-input !h-8 w-52 text-xs"
-            />
             <button type="button" onClick={openCreate} className="btn-crimson">
               + Tambah User
             </button>
           </div>
         </section>
 
-        <section className="ra-card overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left">
-              <thead>
-                <tr
-                  className="border-b text-[11px] font-semibold uppercase tracking-wider"
-                  style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
-                >
-                  <th className="py-2.5 px-5">Username</th>
-                  <th className="py-2.5 px-4">Nama Lengkap</th>
-                  <th className="py-2.5 px-4">Role</th>
-                  <th className="py-2.5 px-4">Group</th>
-                  <th className="py-2.5 px-4">Status</th>
-                  <th className="py-2.5 px-5 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody>
+        <section className="ra-card overflow-visible">
+          <div
+            className="px-5 py-3 flex flex-wrap items-center justify-between gap-3 border-b"
+            style={{ borderColor: usersOpen ? 'var(--border-hairline)' : 'transparent' }}
+          >
+            <button
+              type="button"
+              onClick={() => setUsersOpen((v) => !v)}
+              className="inline-flex items-center gap-2 bg-transparent border-none p-0 cursor-pointer group"
+              aria-expanded={usersOpen}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className={`transition-transform duration-200 ${usersOpen ? 'rotate-90' : ''}`}
+                style={{ color: 'var(--text-muted)' }}
+              >
+                <polyline points="6 4 10 8 6 12" />
+              </svg>
+              <span className="text-[11px] font-bold uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
+                Daftar User
+              </span>
+              <span
+                className="text-[11px] font-mono px-1.5 py-0.5 rounded"
+                style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
+              >
+                {userFilters.length > 0 ? `${filtered.length}/${users.length}` : users.length}
+              </span>
+            </button>
+            <FilterBar fields={userFilterFields} filters={userFilters} onChange={setUserFilters} />
+          </div>
+
+          {usersOpen && (
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left">
+                <thead>
+                  <tr
+                    className="border-b text-[11px] font-semibold uppercase tracking-wider"
+                    style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
+                  >
+                    <th className="py-2.5 px-5">Username</th>
+                    <th className="py-2.5 px-4">Nama Lengkap</th>
+                    <th className="py-2.5 px-4">Role</th>
+                    <th className="py-2.5 px-4">Group</th>
+                    <th className="py-2.5 px-4">Status</th>
+                    <th className="py-2.5 px-5 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
                 {filtered.map((u) => {
                   const isSelf = u.id === currentUser.id;
                   return (
@@ -263,9 +354,10 @@ export function UserManagementPanel({ currentUser, users, onRefresh, onToast }: 
                     </td>
                   </tr>
                 )}
-              </tbody>
-            </table>
-          </div>
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
       </div>
 

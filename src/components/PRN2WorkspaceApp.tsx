@@ -26,7 +26,6 @@ import {
   PRESET_FOLDER_TYPES,
 } from '@/lib/domain/registry';
 import type {
-  ActivityCategory,
   ActivityLogRecord,
   ConfigBlockInstance,
   EquipmentCatalog,
@@ -41,6 +40,13 @@ import {
 import { AutocompleteInput, type AutocompleteOption } from './AutocompleteInput';
 import { ConfigBlocksDisplay } from './ConfigBlocksDisplay';
 import { ConfigBlocksEditor } from './ConfigBlocksEditor';
+import {
+  applyTableFilters,
+  buildFilterOptions,
+  FilterBar,
+  type ActiveFilter,
+  type FilterFieldDef,
+} from './FilterBar';
 import { EquipIcon, FolderSymbolIcon, WingsLogo } from './Icons';
 import { IdleSessionGuard, PRN2_LOGOUT_STORAGE_KEY } from './IdleSessionGuard';
 import { UserManagementPanel } from './UserManagementPanel';
@@ -122,8 +128,22 @@ export function PRN2WorkspaceApp({
   const [activeTab, setActiveTab] = useState<'repo' | 'log' | 'users'>('repo');
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [treeSearch, setTreeSearch] = useState('');
-  const [logFilter, setLogFilter] = useState<'ALL' | ActivityCategory>('ALL');
-  const [logSearch, setLogSearch] = useState('');
+  const [rootEquipFilters, setRootEquipFilters] = useState<ActiveFilter[]>([]);
+  const [subFolderFilters, setSubFolderFilters] = useState<ActiveFilter[]>([]);
+  const [folderEquipFilters, setFolderEquipFilters] = useState<ActiveFilter[]>([]);
+  const [versionFilters, setVersionFilters] = useState<ActiveFilter[]>([]);
+  const [logFilters, setLogFilters] = useState<ActiveFilter[]>([]);
+  const [rootEquipOpen, setRootEquipOpen] = useState(true);
+  const [subFolderOpen, setSubFolderOpen] = useState(true);
+  const [folderEquipOpen, setFolderEquipOpen] = useState(true);
+  const [versionHistoryOpen, setVersionHistoryOpen] = useState(true);
+  const [activityLogOpen, setActivityLogOpen] = useState(true);
+
+  useEffect(() => {
+    setSubFolderFilters([]);
+    setFolderEquipFilters([]);
+    setVersionFilters([]);
+  }, [selectedNodeId]);
   const [sidebarWidth, setSidebarWidth] = useState(324);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [isResizing, setIsResizing] = useState(false);
@@ -1183,17 +1203,18 @@ export function PRN2WorkspaceApp({
   };
 
   // ================= FILTERED LOGS =================
-  const filteredLogs = useMemo(() => {
-    const q = logSearch.trim().toLowerCase();
-    return logs.filter((l) => {
-      if (logFilter !== 'ALL' && l.category !== logFilter) return false;
-      if (!q) return true;
-      return [l.timestamp, l.action, l.target, l.detail, l.engineer]
-        .join(' ')
-        .toLowerCase()
-        .includes(q);
-    });
-  }, [logs, logFilter, logSearch]);
+  const filteredLogs = useMemo(
+    () =>
+      applyTableFilters(logs, logFilters, {
+        category: (l, val) => l.category === val,
+        action: (l, val) => l.action === val,
+        target: (l, val) => l.target === val,
+        engineer: (l, val) => l.engineer === val,
+        detail: (l, val) =>
+          `${l.detail} ${l.target} ${l.engineer} ${l.action}`.toLowerCase().includes(val.toLowerCase()),
+      }),
+    [logs, logFilters]
+  );
 
   const allEquips = useMemo(() => nodes.filter((n) => n.kind === 'equipment'), [nodes]);
   const allFolders = useMemo(() => nodes.filter((n) => n.kind === 'folder'), [nodes]);
@@ -1722,134 +1743,200 @@ export function PRN2WorkspaceApp({
                         })}
                       </section>
 
-                      <section className="space-y-2.5">
-                        <div className="flex items-center justify-between px-1">
-                          <h2 className="text-[14.5px] font-bold tracking-tight">Daftar Equipment</h2>
-                          <span
-                            className="text-[11.5px] font-mono px-2.5 py-0.5 rounded-full"
-                            style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-hairline)', color: 'var(--text-muted)' }}
-                          >
-                            {allEquips.length} Unit
-                          </span>
-                        </div>
-
-                        <div className="space-y-2">
-                          {allEquips.map((eq) => {
-                            const isHmi = eq.equipType === 'HMI';
-                            const isLocked = eq.status === 'checked_out';
-                            const ancestorChain = getAncestors(eq.id).slice(0, -1);
-                            const parentNode = ancestorChain.length > 0 ? ancestorChain[ancestorChain.length - 1] : null;
-                            const masterParents = ancestorChain.slice(0, -1);
-                            return (
-                              <div
-                                key={eq.id}
-                                onClick={() => setSelectedNodeId(eq.id)}
-                                className="prn2-equip-row px-4 py-3 cursor-pointer flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-4"
-                              >
-                                <div className="flex items-center gap-3.5 min-w-0 lg:w-[34%]">
-                                  <div
-                                    className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${
-                                      isHmi ? 'prn2-icon-tile-hmi' : 'prn2-icon-tile-plc'
-                                    }`}
+                      {(() => {
+                        const getParentName = (eq: TreeNodeRecord) => {
+                          const anc = getAncestors(eq.id).slice(0, -1);
+                          return anc.length > 0 ? anc[anc.length - 1].name : 'PRN2 Plant Root';
+                        };
+                        const filteredRootEquips = applyTableFilters(allEquips, rootEquipFilters, {
+                          type: (eq, val) => (eq.equipType || '') === val,
+                          brand: (eq, val) => (eq.brand || '') === val,
+                          model: (eq, val) => (eq.model || '') === val,
+                          location: (eq, val) => getParentName(eq) === val,
+                          status: (eq, val) => (eq.status || 'synced') === val,
+                          name: (eq, val) =>
+                            `${eq.name} ${eq.fileName || ''}`.toLowerCase().includes(val.toLowerCase()),
+                        });
+                        const rootEquipFields: FilterFieldDef[] = [
+                          { key: 'type', label: 'Tipe', type: 'select', options: buildFilterOptions(allEquips.map((e) => e.equipType)) },
+                          { key: 'brand', label: 'Merk', type: 'select', options: buildFilterOptions(allEquips.map((e) => e.brand)) },
+                          { key: 'model', label: 'Model', type: 'select', options: buildFilterOptions(allEquips.map((e) => e.model)) },
+                          { key: 'location', label: 'Lokasi', type: 'select', options: buildFilterOptions(allEquips.map(getParentName)) },
+                          {
+                            key: 'status',
+                            label: 'Status',
+                            type: 'select',
+                            options: [
+                              { value: 'synced', label: 'Synced', count: allEquips.filter((e) => e.status !== 'checked_out').length },
+                              { value: 'checked_out', label: 'Checked-Out', count: allEquips.filter((e) => e.status === 'checked_out').length },
+                            ],
+                          },
+                          { key: 'name', label: 'Nama / File', type: 'text', placeholder: 'Cari nama atau file...' },
+                        ];
+                        return (
+                          <section className="space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2.5 px-1">
+                              <div className="flex flex-wrap items-center gap-3">
+                                <button
+                                  type="button"
+                                  onClick={() => setRootEquipOpen((v) => !v)}
+                                  className="inline-flex items-center gap-1.5 bg-transparent border-none p-0 cursor-pointer text-left"
+                                  style={{ color: 'var(--text-primary)' }}
+                                >
+                                  <svg
+                                    className={`w-4 h-4 transition-transform duration-200 ${rootEquipOpen ? 'rotate-90' : ''}`}
+                                    style={{ color: 'var(--text-muted)' }}
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
                                   >
-                                    <EquipIcon type={eq.equipType} className="w-6 h-6" />
-                                  </div>
-                                  <div className="min-w-0">
-                                    <div className="font-mono text-[13.5px] font-semibold truncate">{eq.name}</div>
-                                    <div className="text-[11.5px] font-mono truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                                      {eq.fileName}
-                                    </div>
-                                  </div>
-                                </div>
-
-                                <div className="min-w-0 lg:w-[24%]">
-                                  <div className="text-[13px] font-medium truncate">{eq.model}</div>
-                                  <div className="text-[11.5px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                                    {eq.firmware}
-                                  </div>
-                                </div>
-
-                                <div className="min-w-0 lg:w-[23%]">
-                                  {parentNode ? (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setSelectedNodeId(parentNode.id);
-                                        setExpandedIds((prev) => {
-                                          const next = { ...prev };
-                                          for (const anc of ancestorChain) {
-                                            next[anc.id] = true;
-                                          }
-                                          return next;
-                                        });
-                                      }}
-                                      className="ra-link text-left max-w-full group"
-                                    >
-                                      <FolderSymbolIcon symbol={parentNode.symbol} className="w-4 h-4 flex-shrink-0" />
-                                      <span className="text-[12.5px] font-semibold truncate">{parentNode.name}</span>
-                                    </button>
-                                  ) : (
-                                    <span className="text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
-                                      PRN2 Plant Root
-                                    </span>
-                                  )}
-                                  {masterParents.length > 0 && (
-                                    <div className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                                      {masterParents.map((m) => m.name).join(' / ')}
-                                    </div>
-                                  )}
-                                </div>
-
-                                <div className="flex items-center justify-between lg:justify-end gap-2.5 lg:flex-1">
-                                  <div className="flex items-center gap-2">
-                                    <span
-                                      className="font-mono text-[11.5px] font-semibold px-2 py-0.5 rounded-md"
-                                      style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }}
-                                    >
-                                      {eq.currentVersion}
-                                    </span>
-                                    <span
-                                      className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold px-2.5 py-0.5 rounded-full whitespace-nowrap"
-                                      style={{
-                                        backgroundColor: isLocked ? 'var(--crimson-soft)' : 'rgba(22, 163, 74, 0.12)',
-                                        color: isLocked ? 'var(--crimson)' : 'var(--dot-green)',
-                                      }}
-                                    >
-                                      <span className={`status-dot ${isLocked ? 'dot-locked' : 'dot-synced'}`} />
-                                      <span>{isLocked ? 'Checked-Out' : 'Synced'}</span>
-                                    </span>
-                                  </div>
-
-                                  <div className="flex items-center gap-0.5">
-                                    {eq.versions?.[0] && (
-                                      <button
-                                        type="button"
-                                        title={`Download ${eq.currentVersion}`}
-                                        aria-label={`Download ${eq.name}`}
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          triggerDownload(eq.versions![0].id);
-                                        }}
-                                        className="header-icon-btn !w-8 !h-8"
-                                      >
-                                        <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                                          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                                          <polyline points="7 10 12 15 17 10" />
-                                          <line x1="12" y1="15" x2="12" y2="3" />
-                                        </svg>
-                                      </button>
-                                    )}
-                                    <svg className="w-4 h-4 opacity-40 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                                      <polyline points="9 18 15 12 9 6" />
-                                    </svg>
-                                  </div>
-                                </div>
+                                    <polyline points="9 18 15 12 9 6" />
+                                  </svg>
+                                  <h2 className="text-[14.5px] font-bold tracking-tight">Daftar Equipment</h2>
+                                </button>
+                                <FilterBar
+                                  fields={rootEquipFields}
+                                  filters={rootEquipFilters}
+                                  onChange={setRootEquipFilters}
+                                />
                               </div>
-                            );
-                          })}
-                        </div>
-                      </section>
+                              <span
+                                className="text-[11.5px] font-mono px-2.5 py-0.5 rounded-full"
+                                style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-hairline)', color: 'var(--text-muted)' }}
+                              >
+                                {filteredRootEquips.length} Unit
+                              </span>
+                            </div>
+
+                            {rootEquipOpen && (
+                              <div className="space-y-2">
+                                {filteredRootEquips.map((eq) => {
+                                  const isHmi = eq.equipType === 'HMI';
+                                  const isLocked = eq.status === 'checked_out';
+                                  const ancestorChain = getAncestors(eq.id).slice(0, -1);
+                                  const parentNode = ancestorChain.length > 0 ? ancestorChain[ancestorChain.length - 1] : null;
+                                  const masterParents = ancestorChain.slice(0, -1);
+                                  return (
+                                    <div
+                                      key={eq.id}
+                                      onClick={() => setSelectedNodeId(eq.id)}
+                                      className="prn2-equip-row px-4 py-3 cursor-pointer flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-4"
+                                    >
+                                      <div className="flex items-center gap-3.5 min-w-0 lg:w-[34%]">
+                                        <div
+                                          className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${
+                                            isHmi ? 'prn2-icon-tile-hmi' : 'prn2-icon-tile-plc'
+                                          }`}
+                                        >
+                                          <EquipIcon type={eq.equipType} className="w-6 h-6" />
+                                        </div>
+                                        <div className="min-w-0">
+                                          <div className="font-mono text-[13.5px] font-semibold truncate">{eq.name}</div>
+                                          <div className="text-[11.5px] font-mono truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                                            {eq.fileName}
+                                          </div>
+                                        </div>
+                                      </div>
+
+                                      <div className="min-w-0 lg:w-[24%]">
+                                        <div className="text-[13px] font-medium truncate">{eq.model}</div>
+                                        <div className="text-[11.5px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                                          {eq.firmware}
+                                        </div>
+                                      </div>
+
+                                      <div className="min-w-0 lg:w-[23%]">
+                                        {parentNode ? (
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              setSelectedNodeId(parentNode.id);
+                                              setExpandedIds((prev) => {
+                                                const next = { ...prev };
+                                                for (const anc of ancestorChain) {
+                                                  next[anc.id] = true;
+                                                }
+                                                return next;
+                                              });
+                                            }}
+                                            className="ra-link text-left max-w-full group"
+                                          >
+                                            <FolderSymbolIcon symbol={parentNode.symbol} className="w-4 h-4 flex-shrink-0" />
+                                            <span className="text-[12.5px] font-semibold truncate">{parentNode.name}</span>
+                                          </button>
+                                        ) : (
+                                          <span className="text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
+                                            PRN2 Plant Root
+                                          </span>
+                                        )}
+                                        {masterParents.length > 0 && (
+                                          <div className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                                            {masterParents.map((m) => m.name).join(' / ')}
+                                          </div>
+                                        )}
+                                      </div>
+
+                                      <div className="flex items-center justify-between lg:justify-end gap-2.5 lg:flex-1">
+                                        <div className="flex items-center gap-2">
+                                          <span
+                                            className="font-mono text-[11.5px] font-semibold px-2 py-0.5 rounded-md"
+                                            style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }}
+                                          >
+                                            {eq.currentVersion}
+                                          </span>
+                                          <span
+                                            className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold px-2.5 py-0.5 rounded-full whitespace-nowrap"
+                                            style={{
+                                              backgroundColor: isLocked ? 'var(--crimson-soft)' : 'rgba(22, 163, 74, 0.12)',
+                                              color: isLocked ? 'var(--crimson)' : 'var(--dot-green)',
+                                            }}
+                                          >
+                                            <span className={`status-dot ${isLocked ? 'dot-locked' : 'dot-synced'}`} />
+                                            <span>{isLocked ? 'Checked-Out' : 'Synced'}</span>
+                                          </span>
+                                        </div>
+
+                                        <div className="flex items-center gap-0.5">
+                                          {eq.versions?.[0] && (
+                                            <button
+                                              type="button"
+                                              title={`Download ${eq.currentVersion}`}
+                                              aria-label={`Download ${eq.name}`}
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                triggerDownload(eq.versions![0].id);
+                                              }}
+                                              className="header-icon-btn !w-8 !h-8"
+                                            >
+                                              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                                                <polyline points="7 10 12 15 17 10" />
+                                                <line x1="12" y1="15" x2="12" y2="3" />
+                                              </svg>
+                                            </button>
+                                          )}
+                                          <svg className="w-4 h-4 opacity-40 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                            <polyline points="9 18 15 12 9 6" />
+                                          </svg>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                                {filteredRootEquips.length === 0 && (
+                                  <div className="ra-card p-6 text-center text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
+                                    Tidak ada equipment yang cocok dengan filter.
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </section>
+                        );
+                      })()}
                     </>
                   );
                 })()}
@@ -2002,118 +2089,278 @@ export function PRN2WorkspaceApp({
                       </section>
                     )}
 
-                    {/* Sub-folders */}
-                    {getChildren(selectedNode.id).filter((k) => k.kind === 'folder').length > 0 && (
-                      <section className="space-y-2.5">
-                        <div className="px-1 flex items-center justify-between">
-                          <h2 className="text-[14px] font-bold tracking-tight">Sub-Lokasi / Panel</h2>
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                          {getChildren(selectedNode.id)
-                            .filter((k) => k.kind === 'folder')
-                            .map((sf) => (
-                              <div
-                                key={sf.id}
-                                onClick={() => setSelectedNodeId(sf.id)}
-                                className="ra-card prn2-hover-card p-4 cursor-pointer flex items-center gap-3.5"
+                    {/* Sub-folders — Full-width Equipment-style rows with collapsible toggle & FilterBar */}
+                    {(() => {
+                      const rawSubFolders = getChildren(selectedNode.id).filter((k) => k.kind === 'folder');
+                      if (rawSubFolders.length === 0) return null;
+                      const filteredSubFolders = applyTableFilters(rawSubFolders, subFolderFilters, {
+                        type: (sf, val) => (sf.folderType || 'Item') === val,
+                        hasEquip: (sf, val) =>
+                          val === 'with_equip'
+                            ? countEquipRecursive(sf.id) > 0
+                            : countEquipRecursive(sf.id) === 0,
+                        name: (sf, val) =>
+                          `${sf.name} ${sf.detail?.location || ''}`.toLowerCase().includes(val.toLowerCase()),
+                      });
+                      const subFolderFields: FilterFieldDef[] = [
+                        { key: 'type', label: 'Tipe', type: 'select', options: buildFilterOptions(rawSubFolders.map((s) => s.folderType || 'Item')) },
+                        {
+                          key: 'hasEquip',
+                          label: 'Equipment',
+                          type: 'select',
+                          options: [
+                            { value: 'with_equip', label: 'Ada Equipment', count: rawSubFolders.filter((s) => countEquipRecursive(s.id) > 0).length },
+                            { value: 'empty', label: 'Kosong', count: rawSubFolders.filter((s) => countEquipRecursive(s.id) === 0).length },
+                          ],
+                        },
+                        { key: 'name', label: 'Nama', type: 'text', placeholder: 'Cari sub-lokasi / panel...' },
+                      ];
+                      return (
+                        <section className="space-y-2.5">
+                          <div className="px-1 flex flex-wrap items-center justify-between gap-2.5">
+                            <div className="flex flex-wrap items-center gap-3">
+                              <button
+                                type="button"
+                                onClick={() => setSubFolderOpen((v) => !v)}
+                                className="inline-flex items-center gap-1.5 bg-transparent border-none p-0 cursor-pointer text-left"
+                                style={{ color: 'var(--text-primary)' }}
                               >
-                                <div className="w-10 h-10 rounded-xl prn2-icon-tile-folder flex items-center justify-center flex-shrink-0">
-                                  <FolderSymbolIcon symbol={sf.symbol} className="w-5 h-5" />
-                                </div>
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="font-semibold text-[13.5px] truncate">{sf.name}</span>
-                                    <span className="proto-port-tag flex-shrink-0">{sf.folderType}</span>
-                                  </div>
-                                  <div className="text-[11.5px] font-mono mt-0.5" style={{ color: 'var(--steel-blue)' }}>
-                                    {countEquipRecursive(sf.id)} Equipment
-                                  </div>
-                                </div>
-                              </div>
-                            ))}
-                        </div>
-                      </section>
-                    )}
-
-                    {/* Equipment in folder */}
-                    <section className="space-y-2.5">
-                      <div className="px-1 flex items-center justify-between">
-                        <h2 className="text-[14px] font-bold tracking-tight">Equipment di Lokasi Ini</h2>
-                      </div>
-                      {getChildren(selectedNode.id).filter((k) => k.kind === 'equipment').length === 0 ? (
-                        <div className="ra-card p-6 text-center text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
-                          Belum ada equipment di lokasi ini.
-                        </div>
-                      ) : (
-                        <div className="space-y-2">
-                          {getChildren(selectedNode.id)
-                            .filter((k) => k.kind === 'equipment')
-                            .map((eq) => {
-                              const isHmi = eq.equipType === 'HMI';
-                              const isLocked = eq.status === 'checked_out';
-                              return (
-                                <div
-                                  key={eq.id}
-                                  onClick={() => setSelectedNodeId(eq.id)}
-                                  className="prn2-equip-row px-4 py-3 cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                                <svg
+                                  className={`w-4 h-4 transition-transform duration-200 ${subFolderOpen ? 'rotate-90' : ''}`}
+                                  style={{ color: 'var(--text-muted)' }}
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
                                 >
-                                  <div className="flex items-center gap-3 min-w-0">
-                                    <div
-                                      className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${
-                                        isHmi ? 'prn2-icon-tile-hmi' : 'prn2-icon-tile-plc'
-                                      }`}
-                                    >
-                                      <EquipIcon type={eq.equipType} className="w-6 h-6" />
-                                    </div>
-                                    <div className="min-w-0">
-                                      <div className="font-mono font-semibold text-[13.5px] truncate">{eq.name}</div>
-                                      <div className="text-[12px] truncate" style={{ color: 'var(--text-muted)' }}>
-                                        {eq.model} {eq.ip && eq.ip !== '-' ? `• ${eq.ip}` : ''}
+                                  <polyline points="9 18 15 12 9 6" />
+                                </svg>
+                                <h2 className="text-[14.5px] font-bold tracking-tight">Sub-Lokasi / Panel</h2>
+                              </button>
+                              <FilterBar
+                                fields={subFolderFields}
+                                filters={subFolderFilters}
+                                onChange={setSubFolderFilters}
+                              />
+                            </div>
+                            <span
+                              className="text-[11.5px] font-mono px-2.5 py-0.5 rounded-full"
+                              style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-hairline)', color: 'var(--text-muted)' }}
+                            >
+                              {filteredSubFolders.length} Item
+                            </span>
+                          </div>
+
+                          {subFolderOpen && (
+                            <div className="space-y-2">
+                              {filteredSubFolders.map((sf) => {
+                                const eqCount = countEquipRecursive(sf.id);
+                                const childSubCount = getChildren(sf.id).filter((k) => k.kind === 'folder').length;
+                                return (
+                                  <div
+                                    key={sf.id}
+                                    onClick={() => {
+                                      setSelectedNodeId(sf.id);
+                                      setExpandedIds((prev) => ({ ...prev, [selectedNode.id]: true }));
+                                    }}
+                                    className="prn2-equip-row px-4 py-3 cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                                  >
+                                    <div className="flex items-center gap-3.5 min-w-0 sm:w-[46%]">
+                                      <div className="w-10 h-10 rounded-xl prn2-icon-tile-folder flex items-center justify-center flex-shrink-0">
+                                        <FolderSymbolIcon symbol={sf.symbol} className="w-5 h-5" />
+                                      </div>
+                                      <div className="min-w-0">
+                                        <div className="font-semibold text-[13.5px] truncate">{sf.name}</div>
+                                        {sf.detail?.location && (
+                                          <div className="text-[11.5px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                                            {sf.detail.location}
+                                          </div>
+                                        )}
                                       </div>
                                     </div>
+
+                                    <div className="flex items-center justify-between sm:justify-end gap-3 flex-1">
+                                      <span className="proto-port-tag">{sf.folderType || 'Item'}</span>
+                                      <div className="flex items-center gap-2 font-mono text-[12px]">
+                                        {childSubCount > 0 && (
+                                          <span
+                                            className="px-2 py-0.5 rounded-md"
+                                            style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+                                          >
+                                            {childSubCount} Sub
+                                          </span>
+                                        )}
+                                        <span
+                                          className="px-2.5 py-0.5 rounded-full font-semibold"
+                                          style={{ backgroundColor: 'var(--steel-blue-soft)', color: 'var(--steel-blue)' }}
+                                        >
+                                          {eqCount} Equipment
+                                        </span>
+                                      </div>
+                                      <svg className="w-4 h-4 opacity-40 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                        <polyline points="9 18 15 12 9 6" />
+                                      </svg>
+                                    </div>
                                   </div>
-                                  <div className="flex items-center gap-2.5 flex-shrink-0">
-                                    <span
-                                      className="font-mono text-[11.5px] font-semibold px-2 py-0.5 rounded-md"
-                                      style={{ backgroundColor: 'var(--bg-subtle)' }}
-                                    >
-                                      {eq.currentVersion}
-                                    </span>
-                                    <span
-                                      className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold px-2.5 py-0.5 rounded-full"
-                                      style={{
-                                        backgroundColor: isLocked ? 'var(--crimson-soft)' : 'rgba(22, 163, 74, 0.12)',
-                                        color: isLocked ? 'var(--crimson)' : 'var(--dot-green)',
-                                      }}
-                                    >
-                                      <span className={`status-dot ${isLocked ? 'dot-locked' : 'dot-synced'}`} />
-                                      <span>{isLocked ? 'Checked-Out' : 'Synced'}</span>
-                                    </span>
-                                    {eq.versions?.[0] && (
-                                      <button
-                                        type="button"
-                                        title={`Download ${eq.currentVersion}`}
-                                        aria-label={`Download ${eq.name}`}
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          triggerDownload(eq.versions![0].id);
-                                        }}
-                                        className="header-icon-btn !w-8 !h-8"
-                                      >
-                                        <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                                          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                                          <polyline points="7 10 12 15 17 10" />
-                                          <line x1="12" y1="15" x2="12" y2="3" />
-                                        </svg>
-                                      </button>
-                                    )}
-                                  </div>
+                                );
+                              })}
+                              {filteredSubFolders.length === 0 && (
+                                <div className="ra-card p-6 text-center text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
+                                  Tidak ada sub-lokasi yang cocok dengan filter.
                                 </div>
-                              );
-                            })}
-                        </div>
-                      )}
-                    </section>
+                              )}
+                            </div>
+                          )}
+                        </section>
+                      );
+                    })()}
+
+                    {/* Equipment in folder — Collapsible & Filterable */}
+                    {(() => {
+                      const rawFolderEquips = getChildren(selectedNode.id).filter((k) => k.kind === 'equipment');
+                      const filteredFolderEquips = applyTableFilters(rawFolderEquips, folderEquipFilters, {
+                        type: (eq, val) => (eq.equipType || '') === val,
+                        brand: (eq, val) => (eq.brand || '') === val,
+                        status: (eq, val) => (eq.status || 'synced') === val,
+                        name: (eq, val) =>
+                          `${eq.name} ${eq.fileName || ''} ${eq.model || ''}`.toLowerCase().includes(val.toLowerCase()),
+                      });
+                      const folderEquipFields: FilterFieldDef[] = [
+                        { key: 'type', label: 'Tipe', type: 'select', options: buildFilterOptions(rawFolderEquips.map((e) => e.equipType)) },
+                        { key: 'brand', label: 'Merk', type: 'select', options: buildFilterOptions(rawFolderEquips.map((e) => e.brand)) },
+                        {
+                          key: 'status',
+                          label: 'Status',
+                          type: 'select',
+                          options: [
+                            { value: 'synced', label: 'Synced', count: rawFolderEquips.filter((e) => e.status !== 'checked_out').length },
+                            { value: 'checked_out', label: 'Checked-Out', count: rawFolderEquips.filter((e) => e.status === 'checked_out').length },
+                          ],
+                        },
+                        { key: 'name', label: 'Nama / File', type: 'text', placeholder: 'Cari nama atau file...' },
+                      ];
+                      return (
+                        <section className="space-y-2.5">
+                          <div className="px-1 flex flex-wrap items-center justify-between gap-2.5">
+                            <div className="flex flex-wrap items-center gap-3">
+                              <button
+                                type="button"
+                                onClick={() => setFolderEquipOpen((v) => !v)}
+                                className="inline-flex items-center gap-1.5 bg-transparent border-none p-0 cursor-pointer text-left"
+                                style={{ color: 'var(--text-primary)' }}
+                              >
+                                <svg
+                                  className={`w-4 h-4 transition-transform duration-200 ${folderEquipOpen ? 'rotate-90' : ''}`}
+                                  style={{ color: 'var(--text-muted)' }}
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                >
+                                  <polyline points="9 18 15 12 9 6" />
+                                </svg>
+                                <h2 className="text-[14.5px] font-bold tracking-tight">Equipment di Lokasi Ini</h2>
+                              </button>
+                              {rawFolderEquips.length > 0 && (
+                                <FilterBar
+                                  fields={folderEquipFields}
+                                  filters={folderEquipFilters}
+                                  onChange={setFolderEquipFilters}
+                                />
+                              )}
+                            </div>
+                            <span
+                              className="text-[11.5px] font-mono px-2.5 py-0.5 rounded-full"
+                              style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-hairline)', color: 'var(--text-muted)' }}
+                            >
+                              {filteredFolderEquips.length} Unit
+                            </span>
+                          </div>
+
+                          {folderEquipOpen && (
+                            rawFolderEquips.length === 0 ? (
+                              <div className="ra-card p-6 text-center text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
+                                Belum ada equipment di lokasi ini.
+                              </div>
+                            ) : filteredFolderEquips.length === 0 ? (
+                              <div className="ra-card p-6 text-center text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
+                                Tidak ada equipment yang cocok dengan filter.
+                              </div>
+                            ) : (
+                              <div className="space-y-2">
+                                {filteredFolderEquips.map((eq) => {
+                                  const isHmi = eq.equipType === 'HMI';
+                                  const isLocked = eq.status === 'checked_out';
+                                  return (
+                                    <div
+                                      key={eq.id}
+                                      onClick={() => setSelectedNodeId(eq.id)}
+                                      className="prn2-equip-row px-4 py-3 cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                                    >
+                                      <div className="flex items-center gap-3 min-w-0">
+                                        <div
+                                          className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${
+                                            isHmi ? 'prn2-icon-tile-hmi' : 'prn2-icon-tile-plc'
+                                          }`}
+                                        >
+                                          <EquipIcon type={eq.equipType} className="w-6 h-6" />
+                                        </div>
+                                        <div className="min-w-0">
+                                          <div className="font-mono font-semibold text-[13.5px] truncate">{eq.name}</div>
+                                          <div className="text-[12px] truncate" style={{ color: 'var(--text-muted)' }}>
+                                            {eq.model} {eq.ip && eq.ip !== '-' ? `• ${eq.ip}` : ''}
+                                          </div>
+                                        </div>
+                                      </div>
+                                      <div className="flex items-center gap-2.5 flex-shrink-0">
+                                        <span
+                                          className="font-mono text-[11.5px] font-semibold px-2 py-0.5 rounded-md"
+                                          style={{ backgroundColor: 'var(--bg-subtle)' }}
+                                        >
+                                          {eq.currentVersion}
+                                        </span>
+                                        <span
+                                          className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold px-2.5 py-0.5 rounded-full"
+                                          style={{
+                                            backgroundColor: isLocked ? 'var(--crimson-soft)' : 'rgba(22, 163, 74, 0.12)',
+                                            color: isLocked ? 'var(--crimson)' : 'var(--dot-green)',
+                                          }}
+                                        >
+                                          <span className={`status-dot ${isLocked ? 'dot-locked' : 'dot-synced'}`} />
+                                          <span>{isLocked ? 'Checked-Out' : 'Synced'}</span>
+                                        </span>
+                                        {eq.versions?.[0] && (
+                                          <button
+                                            type="button"
+                                            title={`Download ${eq.currentVersion}`}
+                                            aria-label={`Download ${eq.name}`}
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              triggerDownload(eq.versions![0].id);
+                                            }}
+                                            className="header-icon-btn !w-8 !h-8"
+                                          >
+                                            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                                              <polyline points="7 10 12 15 17 10" />
+                                              <line x1="12" y1="15" x2="12" y2="3" />
+                                            </svg>
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )
+                          )}
+                        </section>
+                      );
+                    })()}
                   </>
                 )}
 
@@ -2378,73 +2625,126 @@ export function PRN2WorkspaceApp({
                     </section>
 
                     {/* Version History */}
-                    <section className="ra-card overflow-hidden">
-                      <div className="px-5 py-3 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-hairline)' }}>
-                        <span className="text-[13.5px] font-semibold">Version History</span>
-                        <span className="text-[12px] font-mono" style={{ color: 'var(--text-muted)' }}>
-                          {selectedNode.fileName}
-                        </span>
-                      </div>
-                      <div className="overflow-x-auto">
-                        <table className="w-full border-collapse text-left">
-                          <thead>
-                            <tr className="border-b text-[11px] font-semibold uppercase tracking-wider" style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}>
-                              <th className="py-2.5 px-5 w-28">Versi</th>
-                              <th className="py-2.5 px-4 w-44">Waktu</th>
-                              <th className="py-2.5 px-4 w-44">User</th>
-                              <th className="py-2.5 px-4">Catatan / Work Order</th>
-                              <th className="py-2.5 px-4 w-24">Ukuran</th>
-                              <th className="py-2.5 px-5 w-36 text-right">Aksi</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {(selectedNode.versions || []).map((v, idx) => (
-                              <tr key={v.id} className="border-b hover:bg-[var(--bg-row-hover)]" style={{ borderColor: 'var(--border-hairline)' }}>
-                                <td className="py-3 px-5">
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="font-mono font-semibold text-[13px]">{v.version}</span>
-                                    {idx === 0 && (
-                                      <span
-                                        className="text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px]"
-                                        style={{ backgroundColor: 'var(--steel-blue-soft)', color: 'var(--steel-blue)' }}
-                                      >
-                                        LATEST
-                                      </span>
-                                    )}
-                                  </div>
-                                </td>
-                                <td className="py-3 px-4 text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
-                                  {v.timestamp}
-                                </td>
-                                <td className="py-3 px-4 text-[13px]">{v.engineer}</td>
-                                <td className="py-3 px-4 text-[13px]">{v.note}</td>
-                                <td className="py-3 px-4 font-mono text-xs" style={{ color: 'var(--text-muted)' }}>
-                                  {v.sizeMB > 0 ? `${v.sizeMB.toFixed(1)} MB` : '-'}
-                                </td>
-                                <td className="py-3 px-5 text-right">
-                                  <div className="inline-flex items-center gap-3">
-                                    <button type="button" onClick={() => triggerDownload(v.id)} className="ra-link text-xs">
-                                      Download
-                                    </button>
-                                    {idx > 0 && allowRestore && (
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setRestoreModal({ nodeId: selectedNode.id, version: v.version, reason: '' })
-                                        }
-                                        className="ra-link text-xs !text-[var(--crimson)]"
-                                      >
-                                        Restore
-                                      </button>
-                                    )}
-                                  </div>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </section>
+                    {(() => {
+                      const allVersions = selectedNode.versions || [];
+                      const filteredVersions = applyTableFilters(allVersions, versionFilters, {
+                        version: (v, val) => v.version === val,
+                        engineer: (v, val) => v.engineer === val,
+                        note: (v, val) => v.note.toLowerCase().includes(val.toLowerCase()),
+                      });
+                      const versionFields: FilterFieldDef[] = [
+                        { key: 'version', label: 'Versi', type: 'select', options: buildFilterOptions(allVersions.map((v) => v.version)) },
+                        { key: 'engineer', label: 'User', type: 'select', options: buildFilterOptions(allVersions.map((v) => v.engineer)) },
+                        { key: 'note', label: 'Catatan', type: 'text', placeholder: 'Cari catatan / WO...' },
+                      ];
+                      return (
+                        <section className="ra-card overflow-visible">
+                          <div className="px-5 py-3.5 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-2.5" style={{ borderColor: 'var(--border-hairline)' }}>
+                            <div className="flex items-center gap-3 flex-wrap">
+                              <button
+                                type="button"
+                                onClick={() => setVersionHistoryOpen((v) => !v)}
+                                className="inline-flex items-center gap-2 bg-transparent border-none p-0 cursor-pointer text-left"
+                                style={{ color: 'var(--text-primary)' }}
+                              >
+                                <svg
+                                  className={`w-4 h-4 transition-transform duration-200 ${versionHistoryOpen ? 'rotate-90' : ''}`}
+                                  style={{ color: 'var(--text-muted)' }}
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                >
+                                  <polyline points="9 18 15 12 9 6" />
+                                </svg>
+                                <span className="text-[14px] font-bold tracking-tight">Version History</span>
+                              </button>
+                              <FilterBar
+                                fields={versionFields}
+                                filters={versionFilters}
+                                onChange={setVersionFilters}
+                              />
+                            </div>
+                            <span className="text-[12px] font-mono" style={{ color: 'var(--text-muted)' }}>
+                              {selectedNode.fileName}
+                            </span>
+                          </div>
+                          {versionHistoryOpen && (
+                            <div className="overflow-x-auto">
+                              <table className="w-full border-collapse text-left">
+                                <thead>
+                                  <tr className="border-b text-[11px] font-semibold uppercase tracking-wider" style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}>
+                                    <th className="py-2.5 px-5 w-28">Versi</th>
+                                    <th className="py-2.5 px-4 w-44">Waktu</th>
+                                    <th className="py-2.5 px-4 w-44">User</th>
+                                    <th className="py-2.5 px-4">Catatan / Work Order</th>
+                                    <th className="py-2.5 px-4 w-24">Ukuran</th>
+                                    <th className="py-2.5 px-5 w-36 text-right">Aksi</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {filteredVersions.map((v) => {
+                                    const isLatest = allVersions[0]?.id === v.id;
+                                    return (
+                                      <tr key={v.id} className="border-b hover:bg-[var(--bg-row-hover)]" style={{ borderColor: 'var(--border-hairline)' }}>
+                                        <td className="py-3 px-5">
+                                          <div className="flex items-center gap-1.5">
+                                            <span className="font-mono font-semibold text-[13px]">{v.version}</span>
+                                            {isLatest && (
+                                              <span
+                                                className="text-[10px] font-semibold px-1.5 py-0.5 rounded-[4px]"
+                                                style={{ backgroundColor: 'var(--steel-blue-soft)', color: 'var(--steel-blue)' }}
+                                              >
+                                                LATEST
+                                              </span>
+                                            )}
+                                          </div>
+                                        </td>
+                                        <td className="py-3 px-4 text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
+                                          {v.timestamp}
+                                        </td>
+                                        <td className="py-3 px-4 text-[13px]">{v.engineer}</td>
+                                        <td className="py-3 px-4 text-[13px]">{v.note}</td>
+                                        <td className="py-3 px-4 font-mono text-xs" style={{ color: 'var(--text-muted)' }}>
+                                          {v.sizeMB > 0 ? `${v.sizeMB.toFixed(1)} MB` : '-'}
+                                        </td>
+                                        <td className="py-3 px-5 text-right">
+                                          <div className="inline-flex items-center gap-3">
+                                            <button type="button" onClick={() => triggerDownload(v.id)} className="ra-link text-xs">
+                                              Download
+                                            </button>
+                                            {!isLatest && allowRestore && (
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  setRestoreModal({ nodeId: selectedNode.id, version: v.version, reason: '' })
+                                                }
+                                                className="ra-link text-xs !text-[var(--crimson)]"
+                                              >
+                                                Restore
+                                              </button>
+                                            )}
+                                          </div>
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                  {filteredVersions.length === 0 && (
+                                    <tr>
+                                      <td colSpan={6} className="py-6 text-center text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
+                                        Tidak ada versi yang cocok dengan filter.
+                                      </td>
+                                    </tr>
+                                  )}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </section>
+                      );
+                    })()}
                   </>
                 )}
               </div>
@@ -2463,37 +2763,58 @@ export function PRN2WorkspaceApp({
             <div className="max-w-[1220px] mx-auto space-y-5 prn2-view-enter">
               <section className="ra-card prn2-hero-card p-5 lg:px-6 lg:py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <h1 className="text-[20px] font-bold tracking-tight">Activity Log</h1>
-                <div className="flex flex-wrap items-center gap-2">
-                  {(['ALL', 'VERSION', 'EXPLORER', 'DOWNLOAD'] as const).map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setLogFilter(cat)}
-                      className={`preset-type-chip ${logFilter === cat ? 'selected' : ''}`}
-                    >
-                      {cat === 'ALL'
-                        ? 'Semua'
-                        : cat === 'VERSION'
-                          ? 'Version Control'
-                          : cat === 'EXPLORER'
-                            ? 'Explorer & Detail'
-                            : 'Download'}
-                    </button>
-                  ))}
-                </div>
+                <span
+                  className="text-[11.5px] font-mono px-2.5 py-0.5 rounded-full self-start md:self-auto"
+                  style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+                >
+                  {filteredLogs.length} / {logs.length} Log
+                </span>
               </section>
 
-              <section className="ra-card overflow-hidden">
-                <div className="px-5 py-3 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-3" style={{ borderColor: 'var(--border-hairline)' }}>
-                  <span className="text-[13.5px] font-semibold">Riwayat Aktivitas</span>
-                  <input
-                    type="text"
-                    value={logSearch}
-                    onChange={(e) => setLogSearch(e.target.value)}
-                    placeholder="Filter equipment, engineer, Work Order..."
-                    className="ra-input w-full sm:w-80 !py-1.5 text-[12.5px]"
+              <section className="ra-card overflow-visible">
+                <div className="px-5 py-3.5 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-3" style={{ borderColor: 'var(--border-hairline)' }}>
+                  <button
+                    type="button"
+                    onClick={() => setActivityLogOpen((v) => !v)}
+                    className="inline-flex items-center gap-2 bg-transparent border-none p-0 cursor-pointer text-left"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    <svg
+                      className={`w-4 h-4 transition-transform duration-200 ${activityLogOpen ? 'rotate-90' : ''}`}
+                      style={{ color: 'var(--text-muted)' }}
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <polyline points="9 18 15 12 9 6" />
+                    </svg>
+                    <span className="text-[14px] font-bold tracking-tight">Riwayat Aktivitas</span>
+                  </button>
+                  <FilterBar
+                    fields={[
+                      {
+                        key: 'category',
+                        label: 'Kategori',
+                        type: 'select',
+                        options: [
+                          { value: 'VERSION', label: 'Version Control', count: logs.filter((l) => l.category === 'VERSION').length },
+                          { value: 'EXPLORER', label: 'Explorer & Detail', count: logs.filter((l) => l.category === 'EXPLORER').length },
+                          { value: 'DOWNLOAD', label: 'Download', count: logs.filter((l) => l.category === 'DOWNLOAD').length },
+                        ],
+                      },
+                      { key: 'action', label: 'Aksi', type: 'select', options: buildFilterOptions(logs.map((l) => l.action)) },
+                      { key: 'target', label: 'Target', type: 'select', options: buildFilterOptions(logs.map((l) => l.target)) },
+                      { key: 'engineer', label: 'User', type: 'select', options: buildFilterOptions(logs.map((l) => l.engineer)) },
+                      { key: 'detail', label: 'Keterangan', type: 'text', placeholder: 'Cari keterangan...' },
+                    ]}
+                    filters={logFilters}
+                    onChange={setLogFilters}
                   />
                 </div>
+                {activityLogOpen && (
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-left">
                     <thead>
@@ -2518,6 +2839,7 @@ export function PRN2WorkspaceApp({
                     </tbody>
                   </table>
                 </div>
+                )}
               </section>
             </div>
           </div>
