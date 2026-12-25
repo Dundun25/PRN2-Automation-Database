@@ -426,14 +426,25 @@ export function getNextVersionString(currentVer?: string): string {
   return `v${m[1]}.${parseInt(m[2], 10) + 1}`;
 }
 
-export function formatNowWib(): string {
+export function formatNowWib(date = new Date()): string {
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-  const d = new Date();
-  const dd = String(d.getDate()).padStart(2, '0');
-  const mmm = months[d.getMonth()];
-  const yyyy = d.getFullYear();
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+
+  const dd = parts.find((p) => p.type === 'day')?.value || '01';
+  const monthNum = parseInt(parts.find((p) => p.type === 'month')?.value || '1', 10);
+  const mmm = months[Math.max(0, Math.min(11, monthNum - 1))];
+  const yyyy = parts.find((p) => p.type === 'year')?.value || String(date.getUTCFullYear());
+  const rawHh = parts.find((p) => p.type === 'hour')?.value || '00';
+  const hh = rawHh === '24' ? '00' : rawHh;
+  const mm = parts.find((p) => p.type === 'minute')?.value || '00';
   return `${dd} ${mmm} ${yyyy}, ${hh}:${mm} WIB`;
 }
 

@@ -54,7 +54,18 @@ export async function POST(
 
     const kind = body.assetKind || 'photo';
     const safeOrig = sanitizeFileSegment(body.fileName) || `${kind}.bin`;
-    const stamp = new Date().toISOString().replace(/[-:T.Z]/g, '').slice(0, 14);
+    const wibParts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(new Date());
+    const pick = (t: string) => wibParts.find((p) => p.type === t)?.value || '00';
+    const stamp = `${pick('year')}${pick('month')}${pick('day')}${pick('hour') === '24' ? '00' : pick('hour')}${pick('minute')}${pick('second')}`;
     const driveFileName = `${kind}_${stamp}_${safeOrig}`;
 
     if (!isDriveConfigured()) {
