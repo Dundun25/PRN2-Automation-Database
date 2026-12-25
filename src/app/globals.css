@@ -458,7 +458,8 @@ h1, h2, h3, .font-display {
 
 .prn2-hero-card {
   position: relative;
-  overflow: hidden;
+  overflow: visible;
+  z-index: 20;
   background:
     radial-gradient(ellipse 46% 90% at 100% 0%, rgba(15, 98, 172, 0.08) 0%, transparent 70%),
     radial-gradient(ellipse 36% 80% at 0% 100%, rgba(205, 22, 63, 0.05) 0%, transparent 70%),
@@ -468,11 +469,13 @@ h1, h2, h3, .font-display {
   content: '';
   position: absolute;
   top: 0;
-  left: 0;
-  right: 0;
+  left: 10px;
+  right: 10px;
   height: 2.5px;
+  border-radius: 9999px;
   background: var(--brand-grad);
   opacity: 0.9;
+  pointer-events: none;
 }
 
 .prn2-stat-card {
