@@ -11,7 +11,7 @@ interface Props {
 }
 
 const ROLE_OPTIONS: Array<{ value: UserRole; label: string }> = [
-  { value: 'visitor', label: 'Visitor (Read & Download)' },
+  { value: 'visitor', label: 'Visitor' },
   { value: 'technician', label: 'Technician' },
   { value: 'engineer', label: 'Engineer' },
   { value: 'admin', label: 'Admin' },
@@ -288,7 +288,7 @@ export function UserManagementPanel({ currentUser, users, onRefresh, onToast }: 
                     required
                     value={modal.username}
                     onChange={(e) => setModal({ ...modal, username: e.target.value })}
-                    placeholder="budi.santoso"
+                    placeholder="username"
                     className="ra-input w-full font-mono"
                   />
                 </div>
@@ -301,7 +301,7 @@ export function UserManagementPanel({ currentUser, users, onRefresh, onToast }: 
                   required
                   value={modal.displayName}
                   onChange={(e) => setModal({ ...modal, displayName: e.target.value })}
-                  placeholder="Budi Santoso"
+                  placeholder="Nama lengkap"
                   className="ra-input w-full"
                 />
               </div>
@@ -340,7 +340,7 @@ export function UserManagementPanel({ currentUser, users, onRefresh, onToast }: 
 
               <div>
                 <label className="block text-[12px] font-semibold mb-1.5">
-                  {modal.mode === 'create' ? 'Password' : 'Reset Password (kosongkan jika tetap)'}
+                  {modal.mode === 'create' ? 'Password' : 'Password Baru'}
                 </label>
                 <input
                   type="password"
@@ -348,7 +348,7 @@ export function UserManagementPanel({ currentUser, users, onRefresh, onToast }: 
                   minLength={modal.mode === 'create' || modal.password ? 6 : undefined}
                   value={modal.password}
                   onChange={(e) => setModal({ ...modal, password: e.target.value })}
-                  placeholder="Minimal 6 karakter"
+                  placeholder={modal.mode === 'create' ? 'Minimal 6 karakter' : 'Kosongkan jika tetap'}
                   className="ra-input w-full"
                 />
               </div>
@@ -360,7 +360,7 @@ export function UserManagementPanel({ currentUser, users, onRefresh, onToast }: 
                     checked={modal.active}
                     onChange={(e) => setModal({ ...modal, active: e.target.checked })}
                   />
-                  <span>Akun aktif (diizinkan login)</span>
+                  <span>Akun aktif</span>
                 </label>
               )}
 
