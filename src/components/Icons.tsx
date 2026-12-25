@@ -37,94 +37,223 @@ export function WingsLogo({ className = 'h-9 w-auto' }: { className?: string }) 
   );
 }
 
-export function FolderSymbolIcon({ symbol = 'folder', className = 'w-4 h-4 flex-shrink-0' }: { symbol?: string; className?: string }) {
+export function FolderSymbolIcon({
+  symbol = 'folder',
+  className = 'w-[19px] h-[19px] flex-shrink-0',
+}: {
+  symbol?: string;
+  className?: string;
+}) {
   switch (symbol) {
     case 'area':
       return (
-        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M3 20V9l5 3V9l5 3V9l5 3V5h3v15H3z" />
-          <line x1="7" y1="16" x2="7" y2="16.01" />
-          <line x1="12" y1="16" x2="12" y2="16.01" />
-          <line x1="17" y1="16" x2="17" y2="16.01" />
+        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M2.5 20.5V9.5l5.5 3v-3l5.5 3v-3l4.5 2.5V4.5h3.5v16H2.5z" />
+          <rect x="6" y="15.5" width="2.5" height="2.2" rx="0.4" fill="currentColor" stroke="none" opacity="0.7" />
+          <rect x="10.8" y="15.5" width="2.5" height="2.2" rx="0.4" fill="currentColor" stroke="none" opacity="0.7" />
+          <rect x="15.6" y="15.5" width="2.5" height="2.2" rx="0.4" fill="currentColor" stroke="none" opacity="0.7" />
         </svg>
       );
     case 'line':
       return (
-        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="2" y="13" width="20" height="5" rx="2.5" />
-          <circle cx="6" cy="15.5" r="1" />
-          <circle cx="12" cy="15.5" r="1" />
-          <circle cx="18" cy="15.5" r="1" />
-          <rect x="5" y="7" width="5" height="6" rx="0.8" />
-          <path d="M14 9h6m0 0l-2-2m2 2l-2 2" />
+        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="2" y="13.5" width="20" height="5.5" rx="2.75" />
+          <circle cx="6" cy="16.25" r="1.15" fill="currentColor" stroke="none" />
+          <circle cx="12" cy="16.25" r="1.15" fill="currentColor" stroke="none" />
+          <circle cx="18" cy="16.25" r="1.15" fill="currentColor" stroke="none" />
+          <rect x="4.5" y="6.5" width="6" height="7" rx="1.2" />
+          <path d="M13.5 9.5h7m0 0l-2.3-2.3m2.3 2.3l-2.3 2.3" />
         </svg>
       );
     case 'panel':
       return (
-        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="5" y="3" width="14" height="18" rx="1.5" />
-          <line x1="9" y1="7" x2="15" y2="7" />
-          <circle cx="9" cy="11" r="0.8" fill="currentColor" />
-          <circle cx="12" cy="11" r="0.8" fill="currentColor" />
-          <line x1="15.5" y1="12.5" x2="15.5" y2="15.5" />
+        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="4" y="2.5" width="16" height="19" rx="2" />
+          <line x1="4" y1="7.5" x2="20" y2="7.5" opacity="0.55" />
+          <circle cx="7.5" cy="5" r="0.9" fill="#22C55E" stroke="none" />
+          <circle cx="10.5" cy="5" r="0.9" fill="#EF4444" stroke="none" />
+          <rect x="13.5" y="4.2" width="3.8" height="1.6" rx="0.5" fill="currentColor" stroke="none" opacity="0.55" />
+          <rect x="7" y="10.5" width="6.5" height="5" rx="0.8" opacity="0.85" />
+          <line x1="16.8" y1="11.5" x2="16.8" y2="16" strokeWidth="2" />
+          <line x1="7" y1="18.2" x2="17" y2="18.2" opacity="0.45" />
         </svg>
       );
     case 'utility':
       return (
-        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-          <polygon points="13 2 4 14 12 14 11 22 20 10 12 10 13 2" />
+        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+          <polygon points="13 2 4 13.5 11.5 13.5 10.5 22 20 10.5 12.5 10.5 13 2" />
         </svg>
       );
     case 'machine':
       return (
-        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="12" cy="12" r="3.2" />
+        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="12" cy="12" r="3.4" />
           <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33h.09a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.09a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z" />
         </svg>
       );
     case 'network':
       return (
-        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="3" y="4" width="18" height="6" rx="1.2" />
-          <rect x="3" y="14" width="18" height="6" rx="1.2" />
-          <circle cx="7" cy="7" r="0.8" fill="currentColor" />
-          <circle cx="7" cy="17" r="0.8" fill="currentColor" />
+        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="2.5" y="3.5" width="19" height="6.5" rx="1.5" />
+          <rect x="2.5" y="14" width="19" height="6.5" rx="1.5" />
+          <circle cx="6.5" cy="6.75" r="1" fill="#22C55E" stroke="none" />
+          <circle cx="9.8" cy="6.75" r="1" fill="currentColor" stroke="none" opacity="0.6" />
+          <circle cx="6.5" cy="17.25" r="1" fill="#22C55E" stroke="none" />
+          <circle cx="9.8" cy="17.25" r="1" fill="currentColor" stroke="none" opacity="0.6" />
+          <line x1="14" y1="6.75" x2="18.5" y2="6.75" opacity="0.7" />
+          <line x1="14" y1="17.25" x2="18.5" y2="17.25" opacity="0.7" />
         </svg>
       );
     case 'tank':
       return (
-        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M6 7c0-2.2 2.7-4 6-4s6 1.8 6 4v10c0 2.2-2.7 4-6 4s-6-1.8-6-4V7z" />
-          <path d="M6 7c0 2.2 2.7 4 6 4s6-1.8 6-4" />
+        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M5.5 6.5c0-2.2 2.9-4 6.5-4s6.5 1.8 6.5 4v11c0 2.2-2.9 4-6.5 4s-6.5-1.8-6.5-4v-11z" />
+          <path d="M5.5 6.5c0 2.2 2.9 4 6.5 4s6.5-1.8 6.5-4" />
+          <path d="M5.5 14c0 1.6 2.9 3 6.5 3s6.5-1.4 6.5-3" opacity="0.45" />
         </svg>
       );
     default:
       return (
-        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M3 6.5A1.5 1.5 0 014.5 5h4.38a1.5 1.5 0 011.14.53l1.2 1.42a1.5 1.5 0 001.14.53h7.14A1.5 1.5 0 0121 8.98v9.52A1.5 1.5 0 0119.5 20h-15A1.5 1.5 0 013 18.5v-12z" />
+        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M2.5 6.5A2 2 0 014.5 4.5h4.6a2 2 0 011.45.62l1.2 1.26a2 2 0 001.45.62h6.3a2 2 0 012 2v8.5a2 2 0 01-2 2h-15a2 2 0 01-2-2v-11z" />
         </svg>
       );
   }
 }
 
-export function EquipIcon({ type = 'PLC', className = 'w-4 h-4 flex-shrink-0' }: { type?: string; className?: string }) {
+/**
+ * Descriptive Industrial Equipment Icons
+ * - HMI: Framed industrial touchscreen operator panel with live trend screen, gauge bar, and function keys.
+ * - PLC: Modular DIN-rail programmable logic controller with top/bottom I/O terminal strips, CPU/IO slots, LEDs, and comm port.
+ */
+export function EquipIcon({
+  type = 'PLC',
+  className = 'w-[19px] h-[19px] flex-shrink-0',
+}: {
+  type?: string;
+  className?: string;
+}) {
   if (type === 'HMI') {
     return (
-      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="3" y="4" width="18" height="12.5" rx="1.5" />
-        <line x1="8" y1="20" x2="16" y2="20" />
-        <line x1="12" y1="16.5" x2="12" y2="20" />
-        <polyline points="7 11.5 10 9 13 11 17 7.5" />
+      <svg
+        className={className}
+        viewBox="0 0 28 28"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        aria-label="HMI"
+      >
+        {/* Industrial Panel Outer Bezel */}
+        <rect
+          x="2"
+          y="3.5"
+          width="24"
+          height="21"
+          rx="3"
+          fill="currentColor"
+          fillOpacity="0.10"
+          stroke="currentColor"
+          strokeWidth="1.75"
+        />
+        {/* Active Touchscreen LCD Viewport */}
+        <rect
+          x="5"
+          y="6.2"
+          width="18"
+          height="12.2"
+          rx="1.5"
+          fill="currentColor"
+          fillOpacity="0.18"
+          stroke="currentColor"
+          strokeWidth="1.3"
+        />
+        {/* Live Process Trend Waveform inside HMI Screen */}
+        <polyline
+          points="7.2,14.8 10.2,11.6 13.1,13.6 16.4,9.4 19.6,11.2 21.2,8.8"
+          stroke="currentColor"
+          strokeWidth="1.55"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        {/* Process Indicator Dot on Screen */}
+        <circle cx="16.4" cy="9.4" r="1.15" fill="#22C55E" />
+        {/* Bottom Tactile Function Keys (F1-F4) */}
+        <rect x="5.5" y="20.4" width="3.2" height="1.7" rx="0.7" fill="currentColor" opacity="0.85" />
+        <rect x="10.2" y="20.4" width="3.2" height="1.7" rx="0.7" fill="currentColor" opacity="0.85" />
+        <rect x="14.9" y="20.4" width="3.2" height="1.7" rx="0.7" fill="currentColor" opacity="0.85" />
+        {/* Power / Comms Status LED */}
+        <circle cx="21.4" cy="21.25" r="1.2" fill="#22C55E" />
       </svg>
     );
   }
+
+  // PLC — Modular DIN-rail Industrial Controller
   return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="3" y="4" width="18" height="16" rx="1.5" />
-      <line x1="9" y1="4" x2="9" y2="20" />
-      <line x1="15" y1="4" x2="15" y2="20" />
-      <circle cx="6" cy="8" r="0.8" fill="currentColor" />
-      <circle cx="12" cy="8" r="0.8" fill="currentColor" />
+    <svg
+      className={className}
+      viewBox="0 0 28 28"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-label="PLC"
+    >
+      {/* Top I/O Screw Terminal Strip */}
+      <line x1="6.5" y1="2.3" x2="6.5" y2="5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      <line x1="10" y1="2.3" x2="10" y2="5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      <line x1="14" y1="2.3" x2="14" y2="5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      <line x1="18" y1="2.3" x2="18" y2="5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      <line x1="21.5" y1="2.3" x2="21.5" y2="5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+
+      {/* Bottom I/O Screw Terminal Strip */}
+      <line x1="6.5" y1="23" x2="6.5" y2="25.7" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      <line x1="10" y1="23" x2="10" y2="25.7" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      <line x1="14" y1="23" x2="14" y2="25.7" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      <line x1="18" y1="23" x2="18" y2="25.7" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      <line x1="21.5" y1="23" x2="21.5" y2="25.7" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+
+      {/* Main PLC Chassis */}
+      <rect
+        x="2.5"
+        y="5"
+        width="23"
+        height="18"
+        rx="2.6"
+        fill="currentColor"
+        fillOpacity="0.10"
+        stroke="currentColor"
+        strokeWidth="1.75"
+      />
+
+      {/* Module Slot Dividers (CPU | I/O | Comm) */}
+      <line x1="10.2" y1="5.6" x2="10.2" y2="22.4" stroke="currentColor" strokeWidth="1.25" opacity="0.55" />
+      <line x1="18.2" y1="5.6" x2="18.2" y2="22.4" stroke="currentColor" strokeWidth="1.25" opacity="0.55" />
+
+      {/* CPU Status LEDs (RUN green, ERR/COM amber) */}
+      <circle cx="6.4" cy="9.2" r="1.25" fill="#22C55E" />
+      <circle cx="6.4" cy="12.6" r="1.1" fill="#F59E0B" />
+      {/* Front Ethernet / Programming Port */}
+      <rect
+        x="4.8"
+        y="16.2"
+        width="3.2"
+        height="3.6"
+        rx="0.6"
+        fill="currentColor"
+        fillOpacity="0.32"
+        stroke="currentColor"
+        strokeWidth="1.1"
+      />
+
+      {/* Digital I/O Bank Matrix (Center Module) */}
+      <circle cx="12.8" cy="9.2" r="0.95" fill="currentColor" opacity="0.85" />
+      <circle cx="15.6" cy="9.2" r="0.95" fill="currentColor" opacity="0.85" />
+      <circle cx="12.8" cy="12.4" r="0.95" fill="#22C55E" />
+      <circle cx="15.6" cy="12.4" r="0.95" fill="currentColor" opacity="0.55" />
+      <rect x="12.2" y="15.8" width="4" height="4.2" rx="0.7" fill="currentColor" opacity="0.22" stroke="currentColor" strokeWidth="1.1" />
+
+      {/* Expansion I/O Vent / Terminal Lines (Right Module) */}
+      <line x1="20.4" y1="9.2" x2="23.2" y2="9.2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" opacity="0.8" />
+      <line x1="20.4" y1="12.4" x2="23.2" y2="12.4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" opacity="0.8" />
+      <line x1="20.4" y1="15.6" x2="23.2" y2="15.6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" opacity="0.8" />
+      <line x1="20.4" y1="18.8" x2="23.2" y2="18.8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" opacity="0.55" />
     </svg>
   );
 }

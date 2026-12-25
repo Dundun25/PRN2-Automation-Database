@@ -1205,10 +1205,10 @@ export function PRN2WorkspaceApp({
         setProfileMenuOpen(false);
       }}
     >
-      {/* TOP HEADER — Rockwell Automation / Allen-Bradley proportions */}
+      {/* TOP HEADER — Clean floating glass topbar with pill tabs & sleek profile */}
       <header
         style={{ backgroundColor: 'var(--bg-topbar)', borderBottom: '1px solid var(--border-hairline)' }}
-        className="h-16 px-4 lg:px-7 flex items-center justify-between gap-4 flex-shrink-0 z-30"
+        className="h-16 px-4 lg:px-6 flex items-center justify-between gap-4 flex-shrink-0 z-30 backdrop-blur-md"
       >
         <div className="flex items-center gap-3 min-w-0">
           {activeTab === 'repo' && (
@@ -1223,7 +1223,7 @@ export function PRN2WorkspaceApp({
               }}
               title="Plant Explorer"
               aria-label="Toggle Plant Explorer"
-              className="header-icon-btn -ml-1.5"
+              className="header-icon-btn -ml-1"
             >
               <span className="flex flex-col items-start justify-center gap-[4px] w-[18px]">
                 <span
@@ -1249,14 +1249,16 @@ export function PRN2WorkspaceApp({
             }}
             className="flex items-center gap-2.5 cursor-pointer select-none flex-shrink-0"
           >
-            <WingsLogo className="h-9 w-auto" />
-            <div className="font-display font-bold text-[15.5px] leading-[1.06] tracking-[-0.02em]" style={{ color: 'var(--crimson)' }}>
+            <WingsLogo className="h-8 w-auto" />
+            <div className="font-display font-bold text-[14.5px] leading-[1.08] tracking-[-0.02em]" style={{ color: 'var(--crimson)' }}>
               <div>PRN2</div>
               <div>Automation</div>
             </div>
           </div>
 
-          <nav className="hidden md:flex items-center gap-6 lg:gap-7 ml-6 lg:ml-9">
+          <div className="hidden md:block h-6 w-px mx-2 flex-shrink-0" style={{ backgroundColor: 'var(--border-hairline)' }} />
+
+          <nav className="hidden md:flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setActiveTab('repo')}
@@ -1275,7 +1277,7 @@ export function PRN2WorkspaceApp({
                   backgroundColor: 'var(--bg-subtle)',
                   color: 'var(--text-muted)',
                 }}
-                className="font-mono text-[11px] px-1.5 py-0.5 rounded-[4px]"
+                className="font-mono text-[11px] px-1.5 py-0.5 rounded-md"
               >
                 {logs.length}
               </span>
@@ -1295,7 +1297,7 @@ export function PRN2WorkspaceApp({
                     backgroundColor: 'var(--bg-subtle)',
                     color: 'var(--text-muted)',
                   }}
-                  className="font-mono text-[11px] px-1.5 py-0.5 rounded-[4px]"
+                  className="font-mono text-[11px] px-1.5 py-0.5 rounded-md"
                 >
                   {usersList.length}
                 </span>
@@ -1304,7 +1306,7 @@ export function PRN2WorkspaceApp({
           </nav>
         </div>
 
-        <div className="flex items-center gap-1 flex-shrink-0">
+        <div className="flex items-center gap-2 flex-shrink-0">
           <button
             type="button"
             disabled={syncing}
@@ -1314,43 +1316,17 @@ export function PRN2WorkspaceApp({
             className="header-icon-btn"
           >
             <svg
-              className={`w-[18px] h-[18px] ${syncing ? 'animate-spin' : ''}`}
+              className={`w-[17px] h-[17px] ${syncing ? 'animate-spin' : ''}`}
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth="1.65"
+              strokeWidth="1.75"
               strokeLinecap="round"
               strokeLinejoin="round"
             >
               <path d="M21 12a9 9 0 1 1-2.64-6.36" />
               <polyline points="21 3 21 9 15 9" />
             </svg>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
-            title={theme === 'light' ? 'Dark mode' : 'Light mode'}
-            aria-label="Toggle theme"
-            className="header-icon-btn"
-          >
-            {theme === 'light' ? (
-              <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-              </svg>
-            ) : (
-              <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="12" cy="12" r="5" />
-                <line x1="12" y1="1" x2="12" y2="3" />
-                <line x1="12" y1="21" x2="12" y2="23" />
-                <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
-                <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
-                <line x1="1" y1="12" x2="3" y2="12" />
-                <line x1="21" y1="12" x2="23" y2="12" />
-                <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
-                <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
-              </svg>
-            )}
           </button>
 
           <div
@@ -1362,39 +1338,87 @@ export function PRN2WorkspaceApp({
               onClick={() => setProfileMenuOpen((v) => !v)}
               title={currentUser.displayName}
               aria-label="Profil pengguna"
-              className="flex items-center gap-2 h-9 px-2 rounded-full bg-transparent border-none cursor-pointer transition-colors hover:bg-[var(--bg-subtle)]"
-              style={{ color: 'var(--text-primary)' }}
+              className="prn2-profile-pill"
             >
-              <svg
-                className="w-[19px] h-[19px] flex-shrink-0"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.65"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+              <span
+                className="w-7 h-7 rounded-full flex items-center justify-center text-white flex-shrink-0"
+                style={{ background: 'var(--blue-grad)' }}
               >
-                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                <circle cx="12" cy="7" r="4" />
-              </svg>
-              <span className="hidden lg:inline text-[13.5px] font-medium max-w-[140px] truncate">
+                <svg
+                  className="w-4 h-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                  <circle cx="12" cy="7" r="4" />
+                </svg>
+              </span>
+              <span className="hidden sm:inline text-[13px] font-semibold max-w-[135px] truncate">
                 {currentUser.displayName}
               </span>
             </button>
 
             {profileMenuOpen && (
-              <div className="header-dropdown right-0 mt-1.5">
+              <div className="header-dropdown right-0">
                 <div
                   className="px-3.5 py-2.5 border-b text-[11.5px]"
                   style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
                 >
-                  <div className="font-semibold text-[12.5px]" style={{ color: 'var(--text-primary)' }}>
+                  <div className="font-semibold text-[13px]" style={{ color: 'var(--text-primary)' }}>
                     {currentUser.displayName}
                   </div>
                   <div className="font-mono text-[11px] mt-0.5">
                     @{currentUser.username} • {getRoleLabel(currentUser.role)} • {currentUser.shift}
                   </div>
                 </div>
+
+                {/* Theme Toggle Switch neatly hidden inside profile dropdown */}
+                <div
+                  onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+                  className="px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer transition-colors hover:bg-[var(--bg-row-hover)]"
+                >
+                  <span className="flex items-center gap-2 text-[12.5px] font-medium" style={{ color: 'var(--text-primary)' }}>
+                    {theme === 'dark' ? (
+                      <svg className="w-4 h-4" style={{ color: 'var(--steel-blue)' }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                      </svg>
+                    ) : (
+                      <svg className="w-4 h-4" style={{ color: 'var(--steel-blue)' }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                        <circle cx="12" cy="12" r="5" />
+                        <line x1="12" y1="1" x2="12" y2="3" />
+                        <line x1="12" y1="21" x2="12" y2="23" />
+                        <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+                        <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+                        <line x1="1" y1="12" x2="3" y2="12" />
+                        <line x1="21" y1="12" x2="23" y2="12" />
+                        <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+                        <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+                      </svg>
+                    )}
+                    <span>Dark Mode</span>
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={theme === 'dark'}
+                    aria-label="Toggle dark mode"
+                    data-checked={theme === 'dark'}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setTheme((t) => (t === 'light' ? 'dark' : 'light'));
+                    }}
+                    className="prn2-theme-switch"
+                  >
+                    <span className="prn2-theme-switch-thumb" />
+                  </button>
+                </div>
+
+                <div className="my-1 border-t" style={{ borderColor: 'var(--border-hairline)' }} />
+
                 {allowManageUsers && (
                   <button
                     type="button"
@@ -1456,24 +1480,24 @@ export function PRN2WorkspaceApp({
               />
             )}
 
-            {/* PLANT EXPLORER SIDEBAR */}
+            {/* PLANT EXPLORER SIDEBAR — Sleek floating rounded Navy-Blue gradient panel */}
             <aside
               style={{ ['--sidebar-w' as string]: `${sidebarWidth}px` }}
               className={`navy-explorer fixed inset-y-0 left-0 z-40 overflow-hidden flex-shrink-0 w-[var(--sidebar-w)] ${
                 isResizing ? '' : 'prn2-sidebar-transition'
               } ${mobileDrawerOpen ? 'translate-x-0' : '-translate-x-full'} ${
                 sidebarOpen
-                  ? 'lg:static lg:translate-x-0 lg:w-[var(--sidebar-w)] lg:opacity-100'
-                  : 'lg:static lg:-translate-x-4 lg:w-0 lg:opacity-0 lg:border-r-0 lg:pointer-events-none'
+                  ? 'lg:static lg:my-3 lg:ml-3 lg:rounded-2xl lg:translate-x-0 lg:w-[var(--sidebar-w)] lg:opacity-100'
+                  : 'lg:static lg:my-3 lg:ml-0 lg:rounded-2xl lg:-translate-x-4 lg:w-0 lg:opacity-0 lg:border-r-0 lg:pointer-events-none'
               }`}
             >
               <div style={{ width: `${sidebarWidth}px` }} className="h-full flex flex-col">
                 <div
                   style={{ backgroundColor: 'var(--navy-header)', borderBottom: '1px solid var(--navy-border)' }}
-                  className="px-3.5 py-3 space-y-2.5"
+                  className="px-3.5 py-3.5 space-y-2.5"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-white/85">
+                    <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-white/85">
                       Plant Explorer
                     </span>
                     <div className="flex items-center gap-1.5">
@@ -1491,7 +1515,7 @@ export function PRN2WorkspaceApp({
                             onClick={() => openCreateEquipment()}
                             className="navy-toolbar-btn crimson"
                           >
-                            + PLC/HMI
+                            + Equipment
                           </button>
                         </>
                       )}
@@ -1521,12 +1545,12 @@ export function PRN2WorkspaceApp({
                       type="text"
                       value={treeSearch}
                       onChange={(e) => setTreeSearch(e.target.value)}
-                      placeholder="Cari Area, Panel, PLC, IP..."
+                      placeholder="Cari Area, Panel, Equipment, IP..."
                       style={{
                         backgroundColor: 'rgba(255,255,255,0.09)',
                         border: '1px solid rgba(255,255,255,0.18)',
                       }}
-                      className="w-full h-8 px-3 pr-7 rounded-[4px] text-[12.5px] text-white placeholder-white/50 focus:outline-none focus:border-white/50 transition-colors"
+                      className="w-full h-8 px-3 pr-7 rounded-lg text-[12.5px] text-white placeholder-white/50 focus:outline-none focus:border-white/50 transition-colors"
                     />
                     {treeSearch && (
                       <button
@@ -1546,13 +1570,13 @@ export function PRN2WorkspaceApp({
                       setSelectedNodeId(null);
                       setMobileDrawerOpen(false);
                     }}
-                    className={`tree-node-row ${selectedNodeId === null ? 'active' : ''} mb-1`}
+                    className={`tree-node-row ${selectedNodeId === null ? 'active' : ''} mb-1.5`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <FolderSymbolIcon symbol="area" />
                       <span className="text-[12.5px] font-semibold truncate">PRN2 Plant Root</span>
                     </div>
-                    <span className="font-mono text-[10.5px] opacity-75">{allEquips.length} eq</span>
+                    <span className="font-mono text-[10.5px] opacity-80">{allEquips.length} eq</span>
                   </div>
                   {renderTreeBranch(null)}
                 </div>
@@ -1602,153 +1626,222 @@ export function PRN2WorkspaceApp({
                 )}
 
                 {/* VIEW A: ROOT OVERVIEW */}
-                {!selectedNode && (
-                  <>
-                    <section className="ra-card p-5 lg:px-6 lg:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                      <div>
-                        <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                          PT Prakarsa Alam Segar • PRN2
-                        </div>
-                        <h1 className="text-[19px] font-semibold tracking-tight mt-0.5">Automation Repository</h1>
-                      </div>
-                      {allowEdit && (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button type="button" onClick={() => openCreateFolder(null)} className="btn-outline">
-                            + Area / Item
-                          </button>
-                          <button type="button" onClick={() => openCreateEquipment()} className="btn-crimson">
-                            + PLC / HMI
-                          </button>
-                        </div>
-                      )}
-                    </section>
+                {!selectedNode && (() => {
+                  const checkedOutCount = allEquips.filter((e) => e.status === 'checked_out').length;
+                  const totalVersions = allEquips.reduce((s, e) => s + (e.versions?.length || 0), 0);
+                  const syncedPct = allEquips.length > 0 ? Math.round(((allEquips.length - checkedOutCount) / allEquips.length) * 100) : 100;
+                  const lockedPct = allEquips.length > 0 ? Math.round((checkedOutCount / allEquips.length) * 100) : 0;
 
-                    <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-                      <div className="ra-card px-4 py-3.5">
-                        <div className="text-[11.5px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                          Area / Line / Panel
-                        </div>
-                        <div className="text-[22px] font-bold font-mono mt-0.5">{allFolders.length}</div>
-                      </div>
-                      <div className="ra-card px-4 py-3.5">
-                        <div className="text-[11.5px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                          Equipment
-                        </div>
-                        <div className="text-[22px] font-bold font-mono mt-0.5" style={{ color: 'var(--steel-blue)' }}>
-                          {allEquips.length}
-                        </div>
-                      </div>
-                      <div className="ra-card px-4 py-3.5">
-                        <div className="text-[11.5px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                          Check-Out
-                        </div>
-                        <div
-                          className="text-[22px] font-bold font-mono mt-0.5"
-                          style={{
-                            color: allEquips.some((e) => e.status === 'checked_out')
-                              ? 'var(--crimson)'
-                              : 'var(--dot-green)',
-                          }}
-                        >
-                          {allEquips.filter((e) => e.status === 'checked_out').length}
-                        </div>
-                      </div>
-                      <div className="ra-card px-4 py-3.5">
-                        <div className="text-[11.5px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                          Arsip Versi
-                        </div>
-                        <div className="text-[22px] font-bold font-mono mt-0.5">
-                          {allEquips.reduce((s, e) => s + (e.versions?.length || 0), 0)}
-                        </div>
-                      </div>
-                    </section>
+                  const kpis = [
+                    {
+                      label: 'Area / Line / Panel',
+                      value: allFolders.length,
+                      color: '#0F62AC',
+                      track: 'rgba(15, 98, 172, 0.14)',
+                      pct: Math.min(100, Math.max(25, allFolders.length * 2)),
+                    },
+                    {
+                      label: 'Equipment',
+                      value: allEquips.length,
+                      color: '#1673C4',
+                      track: 'rgba(22, 115, 196, 0.14)',
+                      pct: syncedPct,
+                    },
+                    {
+                      label: 'Check-Out',
+                      value: checkedOutCount,
+                      color: checkedOutCount > 0 ? 'var(--crimson)' : 'var(--dot-green)',
+                      track: checkedOutCount > 0 ? 'rgba(205, 22, 63, 0.14)' : 'rgba(22, 163, 74, 0.14)',
+                      pct: checkedOutCount > 0 ? Math.max(18, lockedPct) : 0,
+                    },
+                    {
+                      label: 'Arsip Versi',
+                      value: totalVersions,
+                      color: '#16A34A',
+                      track: 'rgba(22, 163, 74, 0.14)',
+                      pct: Math.min(100, Math.max(30, totalVersions * 3)),
+                    },
+                  ];
 
-                    <section className="ra-card overflow-hidden">
-                      <div className="px-5 py-3 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-hairline)' }}>
-                        <span className="text-[13.5px] font-semibold">Daftar Equipment</span>
-                        <span className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
-                          {allEquips.length} Unit
-                        </span>
-                      </div>
-                      <div className="overflow-x-auto">
-                        <table className="w-full border-collapse text-left">
-                          <thead>
-                            <tr className="border-b text-[11px] font-semibold uppercase tracking-wider" style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}>
-                              <th className="py-2.5 px-5">Equipment</th>
-                              <th className="py-2.5 px-4">Merk &amp; Model</th>
-                              <th className="py-2.5 px-4">IP / Konfigurasi</th>
-                              <th className="py-2.5 px-4">Versi</th>
-                              <th className="py-2.5 px-4">Status</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {allEquips.map((eq) => (
-                              <tr
+                  return (
+                    <>
+                      <section className="ra-card prn2-hero-card p-5 lg:px-6 lg:py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div>
+                          <div className="text-[11px] font-semibold uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
+                            PT Prakarsa Alam Segar • PRN2
+                          </div>
+                          <h1 className="text-[21px] font-bold tracking-tight mt-0.5">Automation Repository</h1>
+                        </div>
+                        {allowEdit && (
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <button type="button" onClick={() => openCreateFolder(null)} className="btn-outline">
+                              + Area / Item
+                            </button>
+                            <button type="button" onClick={() => openCreateEquipment()} className="btn-crimson">
+                              + Equipment
+                            </button>
+                          </div>
+                        )}
+                      </section>
+
+                      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                        {kpis.map((stat) => {
+                          const r = 18;
+                          const c = 2 * Math.PI * r;
+                          const dashOffset = c - (c * stat.pct) / 100;
+                          return (
+                            <div key={stat.label} className="prn2-stat-card px-4 py-3.5 flex items-center gap-3.5">
+                              <div className="relative w-11 h-11 flex-shrink-0">
+                                <svg className="w-11 h-11 -rotate-90" viewBox="0 0 44 44">
+                                  <circle cx="22" cy="22" r={r} fill="none" stroke={stat.track} strokeWidth="3.5" />
+                                  <circle
+                                    cx="22"
+                                    cy="22"
+                                    r={r}
+                                    fill="none"
+                                    stroke={stat.color}
+                                    strokeWidth="3.5"
+                                    strokeLinecap="round"
+                                    strokeDasharray={c}
+                                    strokeDashoffset={dashOffset}
+                                    style={{ transition: 'stroke-dashoffset 600ms var(--ease-out-expo)' }}
+                                  />
+                                </svg>
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-[22px] font-bold font-mono leading-tight" style={{ color: stat.value > 0 && stat.label === 'Check-Out' ? 'var(--crimson)' : 'var(--text-primary)' }}>
+                                  {stat.value}
+                                </div>
+                                <div className="text-[11.5px] font-medium truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                                  {stat.label}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </section>
+
+                      <section className="space-y-2.5">
+                        <div className="flex items-center justify-between px-1">
+                          <h2 className="text-[14.5px] font-bold tracking-tight">Daftar Equipment</h2>
+                          <span
+                            className="text-[11.5px] font-mono px-2.5 py-0.5 rounded-full"
+                            style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-hairline)', color: 'var(--text-muted)' }}
+                          >
+                            {allEquips.length} Unit
+                          </span>
+                        </div>
+
+                        <div className="space-y-2">
+                          {allEquips.map((eq) => {
+                            const isHmi = eq.equipType === 'HMI';
+                            const isLocked = eq.status === 'checked_out';
+                            return (
+                              <div
                                 key={eq.id}
                                 onClick={() => setSelectedNodeId(eq.id)}
-                                className="border-b cursor-pointer hover:bg-[var(--bg-row-hover)]"
-                                style={{ borderColor: 'var(--border-hairline)' }}
+                                className="prn2-equip-row px-4 py-3 cursor-pointer flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-4"
                               >
-                                <td className="py-3 px-5">
-                                  <div className="flex items-center gap-2.5">
-                                    <span style={{ color: 'var(--steel-blue)' }}>
-                                      <EquipIcon type={eq.equipType} />
-                                    </span>
-                                    <div>
-                                      <div className="font-mono text-[13px] font-semibold">{eq.name}</div>
-                                      <div className="text-[11.5px] font-mono" style={{ color: 'var(--text-muted)' }}>
-                                        {eq.fileName}
-                                      </div>
+                                <div className="flex items-center gap-3.5 min-w-0 lg:w-[36%]">
+                                  <div
+                                    className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${
+                                      isHmi ? 'prn2-icon-tile-hmi' : 'prn2-icon-tile-plc'
+                                    }`}
+                                  >
+                                    <EquipIcon type={eq.equipType} className="w-6 h-6" />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="font-mono text-[13.5px] font-semibold truncate">{eq.name}</div>
+                                    <div className="text-[11.5px] font-mono truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                                      {eq.fileName}
                                     </div>
                                   </div>
-                                </td>
-                                <td className="py-3 px-4">
-                                  <div className="text-[13px] font-medium">{eq.model}</div>
-                                  <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
+                                </div>
+
+                                <div className="min-w-0 lg:w-[26%]">
+                                  <div className="text-[13px] font-medium truncate">{eq.model}</div>
+                                  <div className="text-[11.5px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
                                     {eq.firmware}
                                   </div>
-                                </td>
-                                <td className="py-3 px-4">
-                                  <div className="font-mono text-[12.5px]">{eq.ip}</div>
-                                  <div className="text-[11.5px] truncate max-w-[220px]" style={{ color: 'var(--text-muted)' }}>
-                                    {eq.commSlot}
+                                </div>
+
+                                <div className="min-w-0 lg:w-[19%]">
+                                  <div className="font-mono text-[12.5px] font-medium truncate">{eq.ip}</div>
+                                  {eq.commSlot && eq.commSlot !== '-' && (
+                                    <span
+                                      className="inline-block mt-0.5 text-[10.5px] px-1.5 py-0.5 rounded-[5px] truncate max-w-full"
+                                      style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+                                    >
+                                      {eq.commSlot}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center justify-between lg:justify-end gap-2.5 lg:flex-1">
+                                  <div className="flex items-center gap-2">
+                                    <span
+                                      className="font-mono text-[11.5px] font-semibold px-2 py-0.5 rounded-md"
+                                      style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }}
+                                    >
+                                      {eq.currentVersion}
+                                    </span>
+                                    <span
+                                      className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold px-2.5 py-0.5 rounded-full whitespace-nowrap"
+                                      style={{
+                                        backgroundColor: isLocked ? 'var(--crimson-soft)' : 'rgba(22, 163, 74, 0.12)',
+                                        color: isLocked ? 'var(--crimson)' : 'var(--dot-green)',
+                                      }}
+                                    >
+                                      <span className={`status-dot ${isLocked ? 'dot-locked' : 'dot-synced'}`} />
+                                      <span>{isLocked ? 'Checked-Out' : 'Synced'}</span>
+                                    </span>
                                   </div>
-                                </td>
-                                <td className="py-3 px-4 font-mono text-[13px] font-semibold">{eq.currentVersion}</td>
-                                <td className="py-3 px-4">
-                                  <span className="inline-flex items-center gap-1.5 text-xs font-medium">
-                                    <span className={`status-dot ${eq.status === 'checked_out' ? 'dot-locked' : 'dot-synced'}`} />
-                                    <span>{eq.status === 'checked_out' ? 'Checked-Out' : 'Synced'}</span>
-                                  </span>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </section>
-                  </>
-                )}
+
+                                  <div className="flex items-center gap-0.5">
+                                    {eq.versions?.[0] && (
+                                      <button
+                                        type="button"
+                                        title={`Download ${eq.currentVersion}`}
+                                        aria-label={`Download ${eq.name}`}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          triggerDownload(eq.versions![0].id);
+                                        }}
+                                        className="header-icon-btn !w-8 !h-8"
+                                      >
+                                        <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                                          <polyline points="7 10 12 15 17 10" />
+                                          <line x1="12" y1="15" x2="12" y2="3" />
+                                        </svg>
+                                      </button>
+                                    )}
+                                    <svg className="w-4 h-4 opacity-40 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                      <polyline points="9 18 15 12 9 6" />
+                                    </svg>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </section>
+                    </>
+                  );
+                })()}
 
                 {/* VIEW B: FOLDER / PANEL */}
                 {selectedNode && selectedNode.kind === 'folder' && (
                   <>
-                    <section className="ra-card p-5 lg:px-6 lg:py-5 space-y-4">
+                    <section className="ra-card prn2-hero-card p-5 lg:px-6 lg:py-5 space-y-4">
                       <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
                         <div className="flex items-start gap-3.5 min-w-0">
-                          <div
-                            style={{
-                              backgroundColor: 'var(--steel-blue-soft)',
-                              color: 'var(--steel-blue)',
-                              border: '1px solid var(--border-hairline)',
-                            }}
-                            className="w-10 h-10 rounded-[3px] flex items-center justify-center flex-shrink-0"
-                          >
-                            <FolderSymbolIcon symbol={selectedNode.symbol} />
+                          <div className="w-12 h-12 rounded-xl prn2-icon-tile-folder flex items-center justify-center flex-shrink-0">
+                            <FolderSymbolIcon symbol={selectedNode.symbol} className="w-6 h-6" />
                           </div>
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                              <h1 className="text-[19px] font-semibold tracking-tight">{selectedNode.name}</h1>
+                              <h1 className="text-[20px] font-bold tracking-tight">{selectedNode.name}</h1>
                               <span className="proto-port-tag">{selectedNode.folderType || 'Item'}</span>
                             </div>
                             {selectedNode.detail?.location && (
@@ -1781,13 +1874,13 @@ export function PRN2WorkspaceApp({
                                 onClick={() => openCreateEquipment(selectedNode.id)}
                                 className="btn-crimson"
                               >
-                                + PLC / HMI
+                                + Equipment
                               </button>
                               <div className="relative" onClick={(e) => e.stopPropagation()}>
                                 <button
                                   type="button"
                                   onClick={() => setHeaderMenuOpen((v) => !v)}
-                                  className="btn-outline !w-8 !px-0"
+                                  className="btn-outline !w-9 !px-0"
                                 >
                                   ⋮
                                 </button>
@@ -1869,8 +1962,8 @@ export function PRN2WorkspaceApp({
 
                     {isPanelNode(selectedNode) && selectedNode.configBlocks.length > 0 && (
                       <section className="ra-card overflow-hidden">
-                        <div className="px-5 py-3 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-hairline)' }}>
-                          <span className="text-[13.5px] font-semibold">Konfigurasi Panel</span>
+                        <div className="px-5 py-3.5 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-hairline)' }}>
+                          <span className="text-[14px] font-semibold">Konfigurasi Panel</span>
                           {allowEdit && (
                             <button
                               type="button"
@@ -1887,30 +1980,30 @@ export function PRN2WorkspaceApp({
 
                     {/* Sub-folders */}
                     {getChildren(selectedNode.id).filter((k) => k.kind === 'folder').length > 0 && (
-                      <section className="ra-card overflow-hidden">
-                        <div className="px-5 py-3 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-hairline)' }}>
-                          <span className="text-[13.5px] font-semibold">Sub-Lokasi / Panel</span>
+                      <section className="space-y-2.5">
+                        <div className="px-1 flex items-center justify-between">
+                          <h2 className="text-[14px] font-bold tracking-tight">Sub-Lokasi / Panel</h2>
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 p-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                           {getChildren(selectedNode.id)
                             .filter((k) => k.kind === 'folder')
                             .map((sf) => (
                               <div
                                 key={sf.id}
                                 onClick={() => setSelectedNodeId(sf.id)}
-                                className="ra-card prn2-hover-card p-3.5 cursor-pointer space-y-1.5"
+                                className="ra-card prn2-hover-card p-4 cursor-pointer flex items-center gap-3.5"
                               >
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="inline-flex items-center gap-2 font-semibold text-[13px] truncate">
-                                    <span style={{ color: 'var(--steel-blue)' }}>
-                                      <FolderSymbolIcon symbol={sf.symbol} />
-                                    </span>
-                                    <span className="truncate">{sf.name}</span>
-                                  </span>
-                                  <span className="proto-port-tag">{sf.folderType}</span>
+                                <div className="w-10 h-10 rounded-xl prn2-icon-tile-folder flex items-center justify-center flex-shrink-0">
+                                  <FolderSymbolIcon symbol={sf.symbol} className="w-5 h-5" />
                                 </div>
-                                <div className="text-[11.5px] font-mono" style={{ color: 'var(--steel-blue)' }}>
-                                  {countEquipRecursive(sf.id)} Equipment
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-semibold text-[13.5px] truncate">{sf.name}</span>
+                                    <span className="proto-port-tag flex-shrink-0">{sf.folderType}</span>
+                                  </div>
+                                  <div className="text-[11.5px] font-mono mt-0.5" style={{ color: 'var(--steel-blue)' }}>
+                                    {countEquipRecursive(sf.id)} Equipment
+                                  </div>
                                 </div>
                               </div>
                             ))}
@@ -1919,35 +2012,81 @@ export function PRN2WorkspaceApp({
                     )}
 
                     {/* Equipment in folder */}
-                    <section className="ra-card overflow-hidden">
-                      <div className="px-5 py-3 border-b flex items-center justify-between" style={{ borderColor: 'var(--border-hairline)' }}>
-                        <span className="text-[13.5px] font-semibold">Equipment di Lokasi Ini</span>
+                    <section className="space-y-2.5">
+                      <div className="px-1 flex items-center justify-between">
+                        <h2 className="text-[14px] font-bold tracking-tight">Equipment di Lokasi Ini</h2>
                       </div>
                       {getChildren(selectedNode.id).filter((k) => k.kind === 'equipment').length === 0 ? (
-                        <div className="p-6 text-center text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
+                        <div className="ra-card p-6 text-center text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
                           Belum ada equipment di lokasi ini.
                         </div>
                       ) : (
-                        <div className="overflow-x-auto">
-                          <table className="w-full border-collapse text-left">
-                            <tbody>
-                              {getChildren(selectedNode.id)
-                                .filter((k) => k.kind === 'equipment')
-                                .map((eq) => (
-                                  <tr
-                                    key={eq.id}
-                                    onClick={() => setSelectedNodeId(eq.id)}
-                                    className="border-b cursor-pointer hover:bg-[var(--bg-row-hover)]"
-                                    style={{ borderColor: 'var(--border-hairline)' }}
-                                  >
-                                    <td className="py-3 px-5 font-mono font-semibold text-[13px]">{eq.name}</td>
-                                    <td className="py-3 px-4 text-[12.5px]">{eq.model}</td>
-                                    <td className="py-3 px-4 font-mono text-[12px]">{eq.ip}</td>
-                                    <td className="py-3 px-4 font-mono text-[12.5px] font-semibold">{eq.currentVersion}</td>
-                                  </tr>
-                                ))}
-                            </tbody>
-                          </table>
+                        <div className="space-y-2">
+                          {getChildren(selectedNode.id)
+                            .filter((k) => k.kind === 'equipment')
+                            .map((eq) => {
+                              const isHmi = eq.equipType === 'HMI';
+                              const isLocked = eq.status === 'checked_out';
+                              return (
+                                <div
+                                  key={eq.id}
+                                  onClick={() => setSelectedNodeId(eq.id)}
+                                  className="prn2-equip-row px-4 py-3 cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                                >
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    <div
+                                      className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${
+                                        isHmi ? 'prn2-icon-tile-hmi' : 'prn2-icon-tile-plc'
+                                      }`}
+                                    >
+                                      <EquipIcon type={eq.equipType} className="w-6 h-6" />
+                                    </div>
+                                    <div className="min-w-0">
+                                      <div className="font-mono font-semibold text-[13.5px] truncate">{eq.name}</div>
+                                      <div className="text-[12px] truncate" style={{ color: 'var(--text-muted)' }}>
+                                        {eq.model} {eq.ip && eq.ip !== '-' ? `• ${eq.ip}` : ''}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-2.5 flex-shrink-0">
+                                    <span
+                                      className="font-mono text-[11.5px] font-semibold px-2 py-0.5 rounded-md"
+                                      style={{ backgroundColor: 'var(--bg-subtle)' }}
+                                    >
+                                      {eq.currentVersion}
+                                    </span>
+                                    <span
+                                      className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold px-2.5 py-0.5 rounded-full"
+                                      style={{
+                                        backgroundColor: isLocked ? 'var(--crimson-soft)' : 'rgba(22, 163, 74, 0.12)',
+                                        color: isLocked ? 'var(--crimson)' : 'var(--dot-green)',
+                                      }}
+                                    >
+                                      <span className={`status-dot ${isLocked ? 'dot-locked' : 'dot-synced'}`} />
+                                      <span>{isLocked ? 'Checked-Out' : 'Synced'}</span>
+                                    </span>
+                                    {eq.versions?.[0] && (
+                                      <button
+                                        type="button"
+                                        title={`Download ${eq.currentVersion}`}
+                                        aria-label={`Download ${eq.name}`}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          triggerDownload(eq.versions![0].id);
+                                        }}
+                                        className="header-icon-btn !w-8 !h-8"
+                                      >
+                                        <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                                          <polyline points="7 10 12 15 17 10" />
+                                          <line x1="12" y1="15" x2="12" y2="3" />
+                                        </svg>
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
                         </div>
                       )}
                     </section>
@@ -1957,31 +2096,28 @@ export function PRN2WorkspaceApp({
                 {/* VIEW C: EQUIPMENT */}
                 {selectedNode && selectedNode.kind === 'equipment' && (
                   <>
-                    <section className="ra-card p-5 lg:px-6 lg:py-5 space-y-4">
+                    <section className="ra-card prn2-hero-card p-5 lg:px-6 lg:py-5 space-y-4">
                       <div className="flex flex-col gap-3.5">
                         <div className="flex items-start justify-between gap-3">
                           <div className="flex items-start gap-3.5 min-w-0">
                             <div
-                              style={{
-                                backgroundColor: 'var(--steel-blue-soft)',
-                                color: 'var(--steel-blue)',
-                                border: '1px solid var(--border-hairline)',
-                              }}
-                              className="w-10 h-10 rounded-[3px] flex items-center justify-center flex-shrink-0 mt-0.5"
+                              className={`w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5 ${
+                                selectedNode.equipType === 'HMI' ? 'prn2-icon-tile-hmi' : 'prn2-icon-tile-plc'
+                              }`}
                             >
-                              <EquipIcon type={selectedNode.equipType} />
+                              <EquipIcon type={selectedNode.equipType} className="w-7 h-7" />
                             </div>
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-2">
-                                <h1 className="text-[19px] font-bold font-mono tracking-tight">{selectedNode.name}</h1>
+                                <h1 className="text-[20px] font-bold font-mono tracking-tight">{selectedNode.name}</h1>
                                 <span className="proto-port-tag">{selectedNode.equipType}</span>
                                 <span
-                                  className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold px-2 py-0.5 rounded-[2px] whitespace-nowrap"
+                                  className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold px-2.5 py-0.5 rounded-full whitespace-nowrap"
                                   style={{
                                     backgroundColor:
                                       selectedNode.status === 'checked_out'
                                         ? 'var(--crimson-soft)'
-                                        : 'rgba(31,136,61,0.12)',
+                                        : 'rgba(22, 163, 74, 0.12)',
                                     color:
                                       selectedNode.status === 'checked_out'
                                         ? 'var(--crimson)'
@@ -2300,9 +2436,9 @@ export function PRN2WorkspaceApp({
         ) : (
           /* ACTIVITY LOG VIEW */
           <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-7">
-            <div className="max-w-[1220px] mx-auto space-y-5">
-              <section className="ra-card p-5 lg:px-6 lg:py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <h1 className="text-[19px] font-semibold tracking-tight">Activity Log</h1>
+            <div className="max-w-[1220px] mx-auto space-y-5 prn2-view-enter">
+              <section className="ra-card prn2-hero-card p-5 lg:px-6 lg:py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <h1 className="text-[20px] font-bold tracking-tight">Activity Log</h1>
                 <div className="flex flex-wrap items-center gap-2">
                   {(['ALL', 'VERSION', 'EXPLORER', 'DOWNLOAD'] as const).map((cat) => (
                     <button
