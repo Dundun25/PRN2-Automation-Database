@@ -40,6 +40,7 @@ import {
 import { AutocompleteInput, type AutocompleteOption } from './AutocompleteInput';
 import { ConfigBlocksDisplay } from './ConfigBlocksDisplay';
 import { ConfigBlocksEditor } from './ConfigBlocksEditor';
+import { RepositoryOverview } from './RepositoryOverview';
 import {
   applyTableFilters,
   buildFilterOptions,
@@ -1648,102 +1649,31 @@ export function PRN2WorkspaceApp({
                 )}
 
                 {/* VIEW A: ROOT OVERVIEW */}
-                {!selectedNode && (() => {
-                  const checkedOutCount = allEquips.filter((e) => e.status === 'checked_out').length;
-                  const totalVersions = allEquips.reduce((s, e) => s + (e.versions?.length || 0), 0);
-                  const syncedPct = allEquips.length > 0 ? Math.round(((allEquips.length - checkedOutCount) / allEquips.length) * 100) : 100;
-                  const lockedPct = allEquips.length > 0 ? Math.round((checkedOutCount / allEquips.length) * 100) : 0;
+                {!selectedNode && (
+                  <>
+                    <RepositoryOverview
+                      nodes={nodes}
+                      logs={logs}
+                      systemStatus={status}
+                      allowEdit={allowEdit}
+                      onCreateFolder={() => openCreateFolder(null)}
+                      onCreateEquipment={() => openCreateEquipment()}
+                      onSelectNode={(nodeId) => {
+                        setSelectedNodeId(nodeId);
+                        setActiveTab('repo');
+                      }}
+                      onOpenActivityLog={() => setActiveTab('log')}
+                      onQuickFilterEquipment={(key, value) => {
+                        setRootEquipOpen(true);
+                        setRootEquipFilters((prev) => {
+                          const exists = prev.some((f) => f.key === key && f.value === value);
+                          if (exists) return prev;
+                          return [...prev.filter((f) => f.key !== key), { key, value }];
+                        });
+                      }}
+                    />
 
-                  const kpis = [
-                    {
-                      label: 'Area / Line / Panel',
-                      value: allFolders.length,
-                      color: '#0F62AC',
-                      track: 'rgba(15, 98, 172, 0.14)',
-                      pct: Math.min(100, Math.max(25, allFolders.length * 2)),
-                    },
-                    {
-                      label: 'Equipment',
-                      value: allEquips.length,
-                      color: '#1673C4',
-                      track: 'rgba(22, 115, 196, 0.14)',
-                      pct: syncedPct,
-                    },
-                    {
-                      label: 'Check-Out',
-                      value: checkedOutCount,
-                      color: checkedOutCount > 0 ? 'var(--crimson)' : 'var(--dot-green)',
-                      track: checkedOutCount > 0 ? 'rgba(205, 22, 63, 0.14)' : 'rgba(22, 163, 74, 0.14)',
-                      pct: checkedOutCount > 0 ? Math.max(18, lockedPct) : 0,
-                    },
-                    {
-                      label: 'Arsip Versi',
-                      value: totalVersions,
-                      color: '#16A34A',
-                      track: 'rgba(22, 163, 74, 0.14)',
-                      pct: Math.min(100, Math.max(30, totalVersions * 3)),
-                    },
-                  ];
-
-                  return (
-                    <>
-                      <section className="ra-card prn2-hero-card p-5 lg:px-6 lg:py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                        <div>
-                          <div className="text-[11px] font-semibold uppercase tracking-[0.08em]" style={{ color: 'var(--text-muted)' }}>
-                            PT Prakarsa Alam Segar • PRN2
-                          </div>
-                          <h1 className="text-[21px] font-bold tracking-tight mt-0.5">Automation Repository</h1>
-                        </div>
-                        {allowEdit && (
-                          <div className="flex flex-wrap items-center gap-2.5">
-                            <button type="button" onClick={() => openCreateFolder(null)} className="btn-outline">
-                              + Area / Item
-                            </button>
-                            <button type="button" onClick={() => openCreateEquipment()} className="btn-crimson">
-                              + Equipment
-                            </button>
-                          </div>
-                        )}
-                      </section>
-
-                      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-                        {kpis.map((stat) => {
-                          const r = 18;
-                          const c = 2 * Math.PI * r;
-                          const dashOffset = c - (c * stat.pct) / 100;
-                          return (
-                            <div key={stat.label} className="prn2-stat-card px-4 py-3.5 flex items-center gap-3.5">
-                              <div className="relative w-11 h-11 flex-shrink-0">
-                                <svg className="w-11 h-11 -rotate-90" viewBox="0 0 44 44">
-                                  <circle cx="22" cy="22" r={r} fill="none" stroke={stat.track} strokeWidth="3.5" />
-                                  <circle
-                                    cx="22"
-                                    cy="22"
-                                    r={r}
-                                    fill="none"
-                                    stroke={stat.color}
-                                    strokeWidth="3.5"
-                                    strokeLinecap="round"
-                                    strokeDasharray={c}
-                                    strokeDashoffset={dashOffset}
-                                    style={{ transition: 'stroke-dashoffset 600ms var(--ease-out-expo)' }}
-                                  />
-                                </svg>
-                              </div>
-                              <div className="min-w-0">
-                                <div className="text-[22px] font-bold font-mono leading-tight" style={{ color: stat.value > 0 && stat.label === 'Check-Out' ? 'var(--crimson)' : 'var(--text-primary)' }}>
-                                  {stat.value}
-                                </div>
-                                <div className="text-[11.5px] font-medium truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                                  {stat.label}
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </section>
-
-                      {(() => {
+                    {(() => {
                         const getParentName = (eq: TreeNodeRecord) => {
                           const anc = getAncestors(eq.id).slice(0, -1);
                           return anc.length > 0 ? anc[anc.length - 1].name : 'PRN2 Plant Root';
@@ -1937,9 +1867,8 @@ export function PRN2WorkspaceApp({
                           </section>
                         );
                       })()}
-                    </>
-                  );
-                })()}
+                  </>
+                )}
 
                 {/* VIEW B: FOLDER / PANEL */}
                 {selectedNode && selectedNode.kind === 'folder' && (
