@@ -1295,15 +1295,6 @@ export function PRN2WorkspaceApp({
               className={`top-tab ${activeTab === 'log' ? 'active' : ''}`}
             >
               <span>Activity Log</span>
-              <span
-                style={{
-                  backgroundColor: 'var(--bg-subtle)',
-                  color: 'var(--text-muted)',
-                }}
-                className="font-mono text-[11px] px-1.5 py-0.5 rounded-md"
-              >
-                {logs.length}
-              </span>
             </button>
             {allowManageUsers && (
               <button
