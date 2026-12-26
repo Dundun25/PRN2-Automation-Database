@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { getDb, isDatabaseConfigured } from '@/db';
 import {
   activityLogs,
@@ -23,6 +23,7 @@ import {
 } from '@/lib/domain/registry';
 import type {
   ActivityCategory,
+  ActivityDailyStat,
   ActivityLogRecord,
   ConfigBlockInstance,
   EquipmentCatalog,
@@ -148,16 +149,34 @@ export async function listAllNodes(): Promise<TreeNodeRecord[]> {
   );
 }
 
-export async function listActivityLogs(): Promise<ActivityLogRecord[]> {
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_ACTIVITY_LOG_RETENTION = 10000;
+
+function getTodayWibDayKey(): string {
+  const nowWib = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  return nowWib.toISOString().slice(0, 10);
+}
+
+function getWibDayKeyFromRecord(log: ActivityLogRecord): string | null {
+  const raw = (log.timestamp || log.createdAt || '').trim();
+  const match = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (match) return match[1];
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Date(d.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+export async function listActivityLogs(limit = 200): Promise<ActivityLogRecord[]> {
+  const safeLimit = Math.min(200, Math.max(1, limit));
   if (!isDatabaseConfigured()) {
-    return getDemoStore().logs;
+    return getDemoStore().logs.slice(0, safeLimit);
   }
   const db = getDb();
   const rows = await db
     .select()
     .from(activityLogs)
     .orderBy(desc(activityLogs.createdAt))
-    .limit(200);
+    .limit(safeLimit);
   return rows.map((r) => ({
     id: r.id,
     timestamp: r.timestampLabel,
@@ -168,6 +187,125 @@ export async function listActivityLogs(): Promise<ActivityLogRecord[]> {
     engineer: r.engineer,
     createdAt: r.createdAt.toISOString(),
   }));
+}
+
+export async function queryActivityLogs(opts: {
+  fromDate?: string | null;
+  toDate?: string | null;
+  limit?: number;
+}): Promise<{ logs: ActivityLogRecord[]; totalMatched: number }> {
+  const safeLimit = Math.min(200, Math.max(1, opts.limit ?? 200));
+  const fromDate = opts.fromDate && ISO_DATE_RE.test(opts.fromDate) ? opts.fromDate : null;
+  const toDate = opts.toDate && ISO_DATE_RE.test(opts.toDate) ? opts.toDate : null;
+
+  if (!isDatabaseConfigured()) {
+    const filtered = getDemoStore().logs.filter((log) => {
+      const day = getWibDayKeyFromRecord(log);
+      if (!day) return true;
+      if (fromDate && day < fromDate) return false;
+      if (toDate && day > toDate) return false;
+      return true;
+    });
+    return {
+      logs: filtered.slice(0, safeLimit),
+      totalMatched: filtered.length,
+    };
+  }
+
+  const db = getDb();
+  const conditions = [];
+  if (fromDate) {
+    conditions.push(gte(activityLogs.createdAt, new Date(`${fromDate}T00:00:00+07:00`)));
+  }
+  if (toDate) {
+    conditions.push(lte(activityLogs.createdAt, new Date(`${toDate}T23:59:59.999+07:00`)));
+  }
+  const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
+  const [rows, countRows] = await Promise.all([
+    db
+      .select()
+      .from(activityLogs)
+      .where(whereClause)
+      .orderBy(desc(activityLogs.createdAt))
+      .limit(safeLimit),
+    db
+      .select({ cnt: sql<number>`count(*)::int` })
+      .from(activityLogs)
+      .where(whereClause),
+  ]);
+
+  return {
+    logs: rows.map((r) => ({
+      id: r.id,
+      timestamp: r.timestampLabel,
+      category: r.category as ActivityCategory,
+      action: r.action,
+      target: r.target,
+      detail: r.detail,
+      engineer: r.engineer,
+      createdAt: r.createdAt.toISOString(),
+    })),
+    totalMatched: countRows[0]?.cnt ?? rows.length,
+  };
+}
+
+export async function getActivityDailyStats(days = 30): Promise<ActivityDailyStat[]> {
+  const safeDays = Math.min(90, Math.max(7, days));
+  const todayKey = getTodayWibDayKey();
+  const todayUtc = new Date(`${todayKey}T00:00:00Z`);
+  const dayKeys: string[] = [];
+  for (let i = safeDays - 1; i >= 0; i -= 1) {
+    const d = new Date(todayUtc.getTime() - i * 86400000);
+    dayKeys.push(d.toISOString().slice(0, 10));
+  }
+
+  const map = new Map<string, ActivityDailyStat>();
+  for (const day of dayKeys) {
+    map.set(day, { day, total: 0, version: 0, download: 0, explorer: 0 });
+  }
+
+  const startKey = dayKeys[0];
+
+  if (!isDatabaseConfigured()) {
+    for (const log of getDemoStore().logs) {
+      const key = getWibDayKeyFromRecord(log);
+      if (!key || key < startKey) continue;
+      const bucket = map.get(key);
+      if (!bucket) continue;
+      bucket.total += 1;
+      if (log.category === 'VERSION') bucket.version += 1;
+      else if (log.category === 'DOWNLOAD') bucket.download += 1;
+      else bucket.explorer += 1;
+    }
+    return dayKeys.map((k) => map.get(k)!);
+  }
+
+  const db = getDb();
+  const startUtc = new Date(`${startKey}T00:00:00+07:00`);
+  const dayExpr = sql<string>`to_char(${activityLogs.createdAt} AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD')`;
+
+  const rows = await db
+    .select({
+      day: dayExpr,
+      category: activityLogs.category,
+      cnt: sql<number>`count(*)::int`,
+    })
+    .from(activityLogs)
+    .where(gte(activityLogs.createdAt, startUtc))
+    .groupBy(dayExpr, activityLogs.category);
+
+  for (const r of rows) {
+    const bucket = map.get(r.day);
+    if (!bucket) continue;
+    const n = Number(r.cnt) || 0;
+    bucket.total += n;
+    if (r.category === 'VERSION') bucket.version += n;
+    else if (r.category === 'DOWNLOAD') bucket.download += n;
+    else bucket.explorer += n;
+  }
+
+  return dayKeys.map((k) => map.get(k)!);
 }
 
 // ============================================================================
@@ -367,7 +505,11 @@ export async function recordActivityLog(
   };
 
   if (!isDatabaseConfigured()) {
-    getDemoStore().logs.unshift(entry);
+    const store = getDemoStore();
+    store.logs.unshift(entry);
+    if (store.logs.length > MAX_ACTIVITY_LOG_RETENTION) {
+      store.logs.length = MAX_ACTIVITY_LOG_RETENTION;
+    }
     return entry;
   }
 
@@ -381,6 +523,22 @@ export async function recordActivityLog(
     engineer: entry.engineer,
     timestampLabel: entry.timestamp,
   });
+
+  // Periodic lightweight retention cap at 10,000 rows (~5 MB max on Neon)
+  if (Math.random() < 0.05) {
+    try {
+      await db.execute(sql`
+        DELETE FROM activity_logs
+        WHERE id IN (
+          SELECT id FROM activity_logs
+          ORDER BY created_at DESC
+          OFFSET ${MAX_ACTIVITY_LOG_RETENTION}
+        )
+      `);
+    } catch {
+      // Non-fatal cleanup
+    }
+  }
   return entry;
 }
 

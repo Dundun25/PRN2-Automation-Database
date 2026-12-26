@@ -117,6 +117,14 @@ export interface ActivityLogRecord {
   createdAt?: string;
 }
 
+export interface ActivityDailyStat {
+  day: string; // 'YYYY-MM-DD' (WIB / Asia/Jakarta)
+  total: number;
+  version: number;
+  download: number;
+  explorer: number;
+}
+
 export interface SystemStatus {
   databaseConnected: boolean;
   driveConnected: boolean;

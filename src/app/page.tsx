@@ -3,6 +3,7 @@ import { canManageUsers } from '@/lib/auth/rbac';
 import { getSessionUser } from '@/lib/auth/session';
 import { isUserActive, listUsers } from '@/lib/auth/users';
 import {
+  getActivityDailyStats,
   getEquipmentCatalog,
   getSystemStatus,
   listActivityLogs,
@@ -23,9 +24,10 @@ export default async function HomePage() {
     redirect('/login?reason=inactive');
   }
 
-  const [nodes, logs, initialUsers] = await Promise.all([
+  const [nodes, logs, dailyActivityStats, initialUsers] = await Promise.all([
     listAllNodes(),
-    listActivityLogs(),
+    listActivityLogs(200),
+    getActivityDailyStats(30),
     canManageUsers(currentUser.role) ? listUsers() : Promise.resolve([]),
   ]);
   const catalog = await getEquipmentCatalog(nodes);
@@ -37,6 +39,7 @@ export default async function HomePage() {
       initialUsers={initialUsers}
       initialNodes={nodes}
       initialLogs={logs}
+      initialDailyActivityStats={dailyActivityStats}
       initialCatalog={catalog}
       initialStatus={status}
     />

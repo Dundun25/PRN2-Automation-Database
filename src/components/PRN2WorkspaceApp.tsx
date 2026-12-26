@@ -26,6 +26,7 @@ import {
   PRESET_FOLDER_TYPES,
 } from '@/lib/domain/registry';
 import type {
+  ActivityDailyStat,
   ActivityLogRecord,
   ConfigBlockInstance,
   EquipmentCatalog,
@@ -57,6 +58,7 @@ interface Props {
   initialUsers: UserRecord[];
   initialNodes: TreeNodeRecord[];
   initialLogs: ActivityLogRecord[];
+  initialDailyActivityStats: ActivityDailyStat[];
   initialCatalog: EquipmentCatalog;
   initialStatus: SystemStatus;
 }
@@ -105,12 +107,19 @@ export function PRN2WorkspaceApp({
   initialUsers,
   initialNodes,
   initialLogs,
+  initialDailyActivityStats,
   initialCatalog,
   initialStatus,
 }: Props) {
   const router = useRouter();
   const [nodes, setNodes] = useState<TreeNodeRecord[]>(initialNodes);
   const [logs, setLogs] = useState<ActivityLogRecord[]>(initialLogs);
+  const [dailyActivityStats, setDailyActivityStats] = useState<ActivityDailyStat[]>(initialDailyActivityStats);
+  const [logDateFrom, setLogDateFrom] = useState('');
+  const [logDateTo, setLogDateTo] = useState('');
+  const [rangeLogs, setRangeLogs] = useState<ActivityLogRecord[] | null>(null);
+  const [rangeTotalMatched, setRangeTotalMatched] = useState<number | null>(null);
+  const [logQueryLoading, setLogQueryLoading] = useState(false);
   const [usersList, setUsersList] = useState<UserRecord[]>(initialUsers);
   const [catalog, setCatalog] = useState<EquipmentCatalog>(initialCatalog);
   const [status, setStatus] = useState<SystemStatus>(initialStatus);
@@ -270,11 +279,46 @@ export function PRN2WorkspaceApp({
       const data = await res.json();
       setNodes(data.nodes || []);
       setLogs(data.logs || []);
+      if (Array.isArray(data.dailyActivityStats)) setDailyActivityStats(data.dailyActivityStats);
       if (data.catalog) setCatalog(data.catalog);
       if (data.status) setStatus(data.status);
       lastRefreshAtRef.current = Date.now();
     } finally {
       if (showSpinner) setSyncing(false);
+    }
+  };
+
+  const runLogDateQuery = async (from: string, to: string) => {
+    if (!from && !to) {
+      setRangeLogs(null);
+      setRangeTotalMatched(null);
+      return;
+    }
+    if (from && to && from > to) {
+      addToast('Tanggal mulai tidak boleh melebihi tanggal akhir.', 'error');
+      return;
+    }
+    setLogQueryLoading(true);
+    try {
+      const qs = new URLSearchParams({ limit: '200' });
+      if (from) qs.set('from', from);
+      if (to) qs.set('to', to);
+      const res = await fetch(`/api/logs?${qs.toString()}`, { cache: 'no-store' });
+      if (res.status === 401) {
+        router.replace('/login');
+        return;
+      }
+      const data = await res.json();
+      if (!res.ok) {
+        addToast(data.error || 'Gagal mengambil log pada rentang tanggal.', 'error');
+        return;
+      }
+      setRangeLogs(Array.isArray(data.logs) ? data.logs : []);
+      setRangeTotalMatched(typeof data.totalMatched === 'number' ? data.totalMatched : null);
+    } catch {
+      addToast('Gagal menghubungi server untuk query log.', 'error');
+    } finally {
+      setLogQueryLoading(false);
     }
   };
 
@@ -1204,9 +1248,10 @@ export function PRN2WorkspaceApp({
   };
 
   // ================= FILTERED LOGS =================
+  const activeLogSource = rangeLogs ?? logs;
   const filteredLogs = useMemo(
     () =>
-      applyTableFilters(logs, logFilters, {
+      applyTableFilters(activeLogSource, logFilters, {
         category: (l, val) => l.category === val,
         action: (l, val) => l.action === val,
         target: (l, val) => l.target === val,
@@ -1214,7 +1259,7 @@ export function PRN2WorkspaceApp({
         detail: (l, val) =>
           `${l.detail} ${l.target} ${l.engineer} ${l.action}`.toLowerCase().includes(val.toLowerCase()),
       }),
-    [logs, logFilters]
+    [activeLogSource, logFilters]
   );
 
   const allEquips = useMemo(() => nodes.filter((n) => n.kind === 'equipment'), [nodes]);
@@ -1645,6 +1690,7 @@ export function PRN2WorkspaceApp({
                     <RepositoryOverview
                       nodes={nodes}
                       logs={logs}
+                      dailyActivityStats={dailyActivityStats}
                       systemStatus={status}
                       allowEdit={allowEdit}
                       onCreateFolder={() => openCreateFolder(null)}
@@ -2681,14 +2727,70 @@ export function PRN2WorkspaceApp({
           /* ACTIVITY LOG VIEW */
           <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-7">
             <div className="max-w-[1220px] mx-auto space-y-5 prn2-view-enter">
-              <section className="ra-card prn2-hero-card p-5 lg:px-6 lg:py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <h1 className="text-[20px] font-bold tracking-tight">Activity Log</h1>
-                <span
-                  className="text-[11.5px] font-mono px-2.5 py-0.5 rounded-full self-start md:self-auto"
-                  style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+              <section className="ra-card prn2-hero-card p-5 lg:px-6 lg:py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <h1 className="text-[20px] font-bold tracking-tight">Activity Log</h1>
+                  <span
+                    className="text-[11.5px] font-mono px-2.5 py-0.5 rounded-full"
+                    style={{
+                      backgroundColor: 'var(--bg-subtle)',
+                      color: 'var(--text-muted)',
+                      border: '1px solid var(--border-hairline)',
+                    }}
+                  >
+                    {rangeLogs !== null && rangeTotalMatched !== null
+                      ? `${filteredLogs.length} / ${rangeTotalMatched} Log`
+                      : `${filteredLogs.length} / ${logs.length} Log`}
+                  </span>
+                </div>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void runLogDateQuery(logDateFrom, logDateTo);
+                  }}
+                  className="flex flex-wrap items-center gap-2"
                 >
-                  {filteredLogs.length} / {logs.length} Log
-                </span>
+                  <input
+                    type="date"
+                    aria-label="Dari Tanggal"
+                    value={logDateFrom}
+                    onChange={(e) => setLogDateFrom(e.target.value)}
+                    className="ra-input !h-8 !text-xs font-mono w-[142px]"
+                  />
+                  <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                    —
+                  </span>
+                  <input
+                    type="date"
+                    aria-label="Sampai Tanggal"
+                    value={logDateTo}
+                    onChange={(e) => setLogDateTo(e.target.value)}
+                    className="ra-input !h-8 !text-xs font-mono w-[142px]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={logQueryLoading || (!logDateFrom && !logDateTo)}
+                    className="btn-crimson !h-8 !px-3.5 !text-xs disabled:opacity-50"
+                  >
+                    {logQueryLoading ? 'Memuat...' : 'Terapkan'}
+                  </button>
+                  {(logDateFrom || logDateTo || rangeLogs !== null) && (
+                    <button
+                      type="button"
+                      disabled={logQueryLoading}
+                      onClick={() => {
+                        setLogDateFrom('');
+                        setLogDateTo('');
+                        setRangeLogs(null);
+                        setRangeTotalMatched(null);
+                      }}
+                      className="btn-outline !h-8 !px-3 !text-xs"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </form>
               </section>
 
               <section className="ra-card overflow-visible">
@@ -2720,14 +2822,14 @@ export function PRN2WorkspaceApp({
                         label: 'Kategori',
                         type: 'select',
                         options: [
-                          { value: 'VERSION', label: 'Version Control', count: logs.filter((l) => l.category === 'VERSION').length },
-                          { value: 'EXPLORER', label: 'Explorer & Detail', count: logs.filter((l) => l.category === 'EXPLORER').length },
-                          { value: 'DOWNLOAD', label: 'Download', count: logs.filter((l) => l.category === 'DOWNLOAD').length },
+                          { value: 'VERSION', label: 'Version Control', count: activeLogSource.filter((l) => l.category === 'VERSION').length },
+                          { value: 'EXPLORER', label: 'Explorer & Detail', count: activeLogSource.filter((l) => l.category === 'EXPLORER').length },
+                          { value: 'DOWNLOAD', label: 'Download', count: activeLogSource.filter((l) => l.category === 'DOWNLOAD').length },
                         ],
                       },
-                      { key: 'action', label: 'Aksi', type: 'select', options: buildFilterOptions(logs.map((l) => l.action)) },
-                      { key: 'target', label: 'Target', type: 'select', options: buildFilterOptions(logs.map((l) => l.target)) },
-                      { key: 'engineer', label: 'User', type: 'select', options: buildFilterOptions(logs.map((l) => l.engineer)) },
+                      { key: 'action', label: 'Aksi', type: 'select', options: buildFilterOptions(activeLogSource.map((l) => l.action)) },
+                      { key: 'target', label: 'Target', type: 'select', options: buildFilterOptions(activeLogSource.map((l) => l.target)) },
+                      { key: 'engineer', label: 'User', type: 'select', options: buildFilterOptions(activeLogSource.map((l) => l.engineer)) },
                       { key: 'detail', label: 'Keterangan', type: 'text', placeholder: 'Cari keterangan...' },
                     ]}
                     filters={logFilters}
@@ -2756,6 +2858,13 @@ export function PRN2WorkspaceApp({
                           <td className="py-3 px-5 text-xs">{log.engineer}</td>
                         </tr>
                       ))}
+                      {filteredLogs.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="py-8 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+                            Tidak ada log yang cocok.
+                          </td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
                 </div>

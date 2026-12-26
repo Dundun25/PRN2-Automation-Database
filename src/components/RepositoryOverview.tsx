@@ -1,12 +1,18 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import type { ActivityLogRecord, SystemStatus, TreeNodeRecord } from '@/lib/domain/types';
+import type {
+  ActivityDailyStat,
+  ActivityLogRecord,
+  SystemStatus,
+  TreeNodeRecord,
+} from '@/lib/domain/types';
 import { isPanelNode } from '@/lib/domain/registry';
 
 interface RepositoryOverviewProps {
   nodes: TreeNodeRecord[];
   logs: ActivityLogRecord[];
+  dailyActivityStats: ActivityDailyStat[];
   systemStatus: SystemStatus;
   allowEdit: boolean;
   onCreateFolder: () => void;
@@ -17,25 +23,6 @@ interface RepositoryOverviewProps {
 }
 
 type MixTab = 'brand' | 'type' | 'software';
-
-function parseWibDayKey(raw?: string | null): string | null {
-  if (!raw) return null;
-  const trimmed = raw.trim();
-  // Format "YYYY-MM-DD HH:mm" or ISO "YYYY-MM-DDTHH:mm..."
-  const m = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
-  if (m) return m[1];
-  const d = new Date(trimmed);
-  if (Number.isNaN(d.getTime())) return null;
-  const wib = new Date(d.getTime() + 7 * 60 * 60 * 1000);
-  return wib.toISOString().slice(0, 10);
-}
-
-function getTodayWibDate(): Date {
-  const now = new Date();
-  const wibMs = now.getTime() + 7 * 60 * 60 * 1000;
-  const wib = new Date(wibMs);
-  return new Date(Date.UTC(wib.getUTCFullYear(), wib.getUTCMonth(), wib.getUTCDate()));
-}
 
 function formatDayShort(isoDay: string): string {
   const [, mm, dd] = isoDay.split('-');
@@ -54,6 +41,7 @@ function formatSizeMB(totalBytes: number, fallbackMB: number): string {
 export function RepositoryOverview({
   nodes,
   logs,
+  dailyActivityStats,
   systemStatus,
   allowEdit,
   onCreateFolder,
@@ -146,44 +134,19 @@ export function RepositoryOverview({
     const typeMix = countBy((e) => e.equipType);
     const softwareMix = countBy((e) => e.software);
 
-    // 30-day activity trend (WIB)
-    const today = getTodayWibDate();
-    const dayKeys: string[] = [];
-    for (let i = 29; i >= 0; i -= 1) {
-      const d = new Date(today.getTime() - i * 86400000);
-      dayKeys.push(d.toISOString().slice(0, 10));
-    }
-    const dayCounts = new Map<string, { total: number; version: number; download: number; explorer: number }>();
-    for (const k of dayKeys) dayCounts.set(k, { total: 0, version: 0, download: 0, explorer: 0 });
-
-    const cutoff30 = dayKeys[0];
+    // 30-day activity trend directly from full-month Neon SQL aggregation
+    const trend30d = dailyActivityStats.map((d) => ({
+      ...d,
+      label: formatDayShort(d.day),
+    }));
     let total30d = 0;
     let version30d = 0;
     let downloads30d = 0;
-
-    for (const log of logs) {
-      const key = parseWibDayKey(log.timestamp) || parseWibDayKey(log.createdAt);
-      if (!key || key < cutoff30) continue;
-      const bucket = dayCounts.get(key);
-      if (!bucket) continue;
-      bucket.total += 1;
-      total30d += 1;
-      if (log.category === 'VERSION') {
-        bucket.version += 1;
-        version30d += 1;
-      } else if (log.category === 'DOWNLOAD') {
-        bucket.download += 1;
-        downloads30d += 1;
-      } else {
-        bucket.explorer += 1;
-      }
+    for (const d of trend30d) {
+      total30d += d.total;
+      version30d += d.version;
+      downloads30d += d.download;
     }
-
-    const trend30d = dayKeys.map((k) => ({
-      day: k,
-      label: formatDayShort(k),
-      ...dayCounts.get(k)!,
-    }));
     const maxDaily = Math.max(1, ...trend30d.map((d) => d.total));
 
     // Recent program/version changes (fallback to all logs if no VERSION logs yet)
@@ -211,7 +174,7 @@ export function RepositoryOverview({
       recentLogs,
       equipByName,
     };
-  }, [nodes, logs]);
+  }, [nodes, logs, dailyActivityStats]);
 
   const activeMix =
     mixTab === 'brand' ? metrics.brandMix : mixTab === 'type' ? metrics.typeMix : metrics.softwareMix;
