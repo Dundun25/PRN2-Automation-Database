@@ -68,7 +68,6 @@ export function RepositoryOverview({
   const metrics = useMemo(() => {
     const folders = nodes.filter((n) => n.kind === 'folder');
     const equips = nodes.filter((n) => n.kind === 'equipment');
-    const panels = folders.filter((n) => isPanelNode(n));
     const rootAreas = folders
       .filter((n) => !n.parentId)
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -93,14 +92,6 @@ export function RepositoryOverview({
       return out;
     };
 
-    const checkedOutEquips = equips.filter((e) => e.status === 'checked_out');
-    const unbackedEquips = equips.filter(
-      (e) => e.status !== 'checked_out' && (!e.versions || e.versions.length === 0)
-    );
-    const backedUpEquips = equips.filter(
-      (e) => e.status !== 'checked_out' && (e.versions?.length || 0) > 0
-    );
-
     let totalVersions = 0;
     let totalBytes = 0;
     let fallbackMB = 0;
@@ -114,8 +105,6 @@ export function RepositoryOverview({
     }
 
     const totalEquip = equips.length;
-    const readyPct = totalEquip > 0 ? Math.round((backedUpEquips.length / totalEquip) * 100) : 0;
-    const checkedOutPct = totalEquip > 0 ? Math.round((checkedOutEquips.length / totalEquip) * 100) : 0;
 
     // Area coverage breakdown
     const areaRows = rootAreas.map((area) => {
@@ -204,16 +193,8 @@ export function RepositoryOverview({
     }
 
     return {
-      totalAreas: rootAreas.length,
-      totalPanels: panels.length,
-      totalEquip,
       totalVersions,
       archiveSizeLabel: formatSizeMB(totalBytes, fallbackMB),
-      backedUpCount: backedUpEquips.length,
-      checkedOutEquips,
-      unbackedEquips,
-      readyPct,
-      checkedOutPct,
       areaRows,
       brandMix,
       typeMix,
@@ -229,13 +210,6 @@ export function RepositoryOverview({
 
   const activeMix =
     mixTab === 'brand' ? metrics.brandMix : mixTab === 'type' ? metrics.typeMix : metrics.softwareMix;
-
-  const ringRadius = 42;
-  const ringCirc = 2 * Math.PI * ringRadius;
-  const readyLen = (metrics.readyPct / 100) * ringCirc;
-  const checkedOutLen = (metrics.checkedOutPct / 100) * ringCirc;
-
-  const attentionCount = metrics.checkedOutEquips.length + metrics.unbackedEquips.length;
 
   return (
     <div className="space-y-5">
@@ -279,266 +253,7 @@ export function RepositoryOverview({
         )}
       </section>
 
-      {/* ROW 1: BACKUP READINESS + ATTENTION & 14D ACTIVITY */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Backup Readiness Card */}
-        <div className="ra-card p-5 lg:col-span-5 flex flex-col justify-between gap-4">
-          <div className="flex items-center justify-between">
-            <span
-              className="text-[11px] font-bold uppercase tracking-[0.08em]"
-              style={{ color: 'var(--text-muted)' }}
-            >
-              Kesehatan Backup
-            </span>
-            <span
-              className="text-[11px] font-mono px-2 py-0.5 rounded-full"
-              style={{
-                backgroundColor: 'var(--bg-subtle)',
-                color: 'var(--text-secondary)',
-                border: '1px solid var(--border-hairline)',
-              }}
-            >
-              {metrics.totalEquip} Equipment
-            </span>
-          </div>
-
-          <div className="flex items-center gap-5">
-            <div className="relative w-[104px] h-[104px] flex-shrink-0">
-              <svg className="w-full h-full -rotate-90" viewBox="0 0 104 104">
-                <circle
-                  cx="52"
-                  cy="52"
-                  r={ringRadius}
-                  fill="none"
-                  stroke="var(--border-hairline)"
-                  strokeWidth="9"
-                />
-                {readyLen > 0 && (
-                  <circle
-                    cx="52"
-                    cy="52"
-                    r={ringRadius}
-                    fill="none"
-                    stroke="#16A34A"
-                    strokeWidth="9"
-                    strokeLinecap="round"
-                    strokeDasharray={`${readyLen} ${ringCirc}`}
-                    strokeDashoffset={0}
-                    style={{ transition: 'stroke-dasharray 600ms var(--ease-out-expo)' }}
-                  />
-                )}
-                {checkedOutLen > 0 && (
-                  <circle
-                    cx="52"
-                    cy="52"
-                    r={ringRadius}
-                    fill="none"
-                    stroke="var(--crimson)"
-                    strokeWidth="9"
-                    strokeLinecap="round"
-                    strokeDasharray={`${checkedOutLen} ${ringCirc}`}
-                    strokeDashoffset={-readyLen}
-                    style={{ transition: 'stroke-dasharray 600ms var(--ease-out-expo)' }}
-                  />
-                )}
-              </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-[22px] font-bold font-mono leading-none">{metrics.readyPct}%</span>
-                <span className="text-[10px] font-medium mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                  Siap
-                </span>
-              </div>
-            </div>
-
-            <div className="flex-1 min-w-0 space-y-2.5">
-              <div className="flex items-center justify-between text-[12.5px]">
-                <span className="inline-flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
-                  <span className="w-2 h-2 rounded-full bg-[#16A34A]" />
-                  Ter-backup
-                </span>
-                <span className="font-mono font-semibold">{metrics.backedUpCount}</span>
-              </div>
-              <div className="flex items-center justify-between text-[12.5px]">
-                <span className="inline-flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
-                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: 'var(--crimson)' }} />
-                  Check-Out
-                </span>
-                <span
-                  className="font-mono font-semibold"
-                  style={{ color: metrics.checkedOutEquips.length > 0 ? 'var(--crimson)' : 'var(--text-primary)' }}
-                >
-                  {metrics.checkedOutEquips.length}
-                </span>
-              </div>
-              <div className="flex items-center justify-between text-[12.5px]">
-                <span className="inline-flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
-                  <span className="w-2 h-2 rounded-full bg-amber-500" />
-                  Tanpa File
-                </span>
-                <span
-                  className="font-mono font-semibold"
-                  style={{ color: metrics.unbackedEquips.length > 0 ? '#D97706' : 'var(--text-primary)' }}
-                >
-                  {metrics.unbackedEquips.length}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div
-            className="pt-3 border-t flex items-center justify-between text-[11.5px]"
-            style={{ borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
-          >
-            <span>
-              <strong style={{ color: 'var(--text-primary)' }}>{metrics.totalAreas}</strong> Area •{' '}
-              <strong style={{ color: 'var(--text-primary)' }}>{metrics.totalPanels}</strong> Panel
-            </span>
-            <span className="font-mono">{metrics.archiveSizeLabel}</span>
-          </div>
-        </div>
-
-        {/* Attention Needed + 14-Day Activity Card */}
-        <div className="ra-card p-5 lg:col-span-7 flex flex-col justify-between gap-4">
-          {/* Actionable Alerts */}
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span
-                className="text-[11px] font-bold uppercase tracking-[0.08em]"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                Perlu Perhatian
-              </span>
-              {attentionCount > 0 ? (
-                <span
-                  className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-full"
-                  style={{
-                    backgroundColor: 'var(--crimson-soft)',
-                    color: 'var(--crimson)',
-                  }}
-                >
-                  {attentionCount} Item
-                </span>
-              ) : (
-                <span className="text-[11px] font-medium text-[#16A34A]">Semua Aman</span>
-              )}
-            </div>
-
-            {attentionCount === 0 ? (
-              <div
-                className="rounded-[10px] px-3.5 py-2.5 flex items-center gap-2.5 text-[12.5px]"
-                style={{
-                  backgroundColor: 'rgba(22, 163, 74, 0.08)',
-                  border: '1px solid rgba(22, 163, 74, 0.22)',
-                  color: 'var(--text-primary)',
-                }}
-              >
-                <span className="status-dot dot-synced flex-shrink-0" />
-                <span>Seluruh equipment tersinkronisasi dan memiliki arsip program.</span>
-              </div>
-            ) : (
-              <div className="space-y-1.5 max-h-[112px] overflow-y-auto pr-1">
-                {metrics.checkedOutEquips.map((eq) => (
-                  <button
-                    key={eq.id}
-                    type="button"
-                    onClick={() => onSelectNode(eq.id)}
-                    className="w-full text-left rounded-[9px] px-3 py-2 flex items-center justify-between gap-2 cursor-pointer transition-colors hover:opacity-90"
-                    style={{
-                      backgroundColor: 'var(--crimson-soft)',
-                      border: '1px solid rgba(205, 22, 63, 0.22)',
-                    }}
-                  >
-                    <div className="min-w-0 flex items-center gap-2">
-                      <span className="status-dot dot-locked flex-shrink-0" />
-                      <span className="text-[12.5px] font-semibold truncate">{eq.name}</span>
-                      <span className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
-                        • {eq.checkedOutBy || 'User'}
-                      </span>
-                    </div>
-                    <span className="text-[11px] font-mono flex-shrink-0" style={{ color: 'var(--crimson)' }}>
-                      Check-Out
-                    </span>
-                  </button>
-                ))}
-                {metrics.unbackedEquips.slice(0, 3).map((eq) => (
-                  <button
-                    key={eq.id}
-                    type="button"
-                    onClick={() => onSelectNode(eq.id)}
-                    className="w-full text-left rounded-[9px] px-3 py-2 flex items-center justify-between gap-2 cursor-pointer transition-colors hover:opacity-90"
-                    style={{
-                      backgroundColor: 'rgba(217, 119, 6, 0.08)',
-                      border: '1px solid rgba(217, 119, 6, 0.22)',
-                    }}
-                  >
-                    <div className="min-w-0 flex items-center gap-2">
-                      <span className="w-2 h-2 rounded-full bg-amber-500 flex-shrink-0" />
-                      <span className="text-[12.5px] font-semibold truncate">{eq.name}</span>
-                    </div>
-                    <span className="text-[11px] font-mono flex-shrink-0 text-amber-600">Tanpa File</span>
-                  </button>
-                ))}
-                {metrics.unbackedEquips.length > 3 && (
-                  <div className="text-[11px] pl-1" style={{ color: 'var(--text-muted)' }}>
-                    +{metrics.unbackedEquips.length - 3} equipment lain belum memiliki file
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* 14-Day Activity Sparkline */}
-          <div className="pt-3 border-t space-y-2" style={{ borderColor: 'var(--border-hairline)' }}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span
-                className="text-[11px] font-bold uppercase tracking-[0.08em]"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                Aktivitas 14 Hari
-              </span>
-              <div className="flex items-center gap-3 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                <span>
-                  Update 30h: <strong style={{ color: 'var(--text-primary)' }}>{metrics.checkIns30d}</strong>
-                </span>
-                <span>
-                  Download 30h: <strong style={{ color: 'var(--text-primary)' }}>{metrics.downloads30d}</strong>
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-end gap-1.5 h-[46px] pt-1">
-              {metrics.trend14d.map((d) => {
-                const heightPct = d.total > 0 ? Math.max(18, Math.round((d.total / metrics.maxDaily) * 100)) : 8;
-                return (
-                  <div
-                    key={d.day}
-                    className="flex-1 h-full flex flex-col justify-end group relative"
-                    title={`${d.label}: ${d.total} aktivitas`}
-                  >
-                    <div
-                      className="w-full rounded-t-[4px] transition-all duration-300"
-                      style={{
-                        height: `${heightPct}%`,
-                        background:
-                          d.total > 0
-                            ? 'linear-gradient(180deg, var(--steel-blue) 0%, rgba(15, 98, 172, 0.55) 100%)'
-                            : 'var(--border-hairline)',
-                        opacity: d.total > 0 ? 0.92 : 0.45,
-                      }}
-                    />
-                  </div>
-                );
-              })}
-            </div>
-            <div className="flex items-center justify-between text-[10px] font-mono" style={{ color: 'var(--text-muted)' }}>
-              <span>{metrics.trend14d[0]?.label}</span>
-              <span>Hari Ini</span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ROW 2: AREA COVERAGE + FLEET COMPOSITION */}
+      {/* ROW 1: AREA COVERAGE + FLEET COMPOSITION */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Area Coverage */}
         <div className="ra-card p-5 lg:col-span-7 flex flex-col gap-3">
@@ -708,6 +423,56 @@ export function RepositoryOverview({
               })}
             </div>
           )}
+        </div>
+      </section>
+
+      {/* ROW 2: 14-DAY ACTIVITY */}
+      <section className="ra-card p-5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span
+            className="text-[11px] font-bold uppercase tracking-[0.08em]"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            Aktivitas 14 Hari
+          </span>
+          <div className="flex items-center gap-4 text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
+            <span>
+              Update 30h: <strong style={{ color: 'var(--text-primary)' }}>{metrics.checkIns30d}</strong>
+            </span>
+            <span>
+              Download 30h: <strong style={{ color: 'var(--text-primary)' }}>{metrics.downloads30d}</strong>
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-end gap-2 h-[64px] pt-1">
+          {metrics.trend14d.map((d) => {
+            const heightPct = d.total > 0 ? Math.max(16, Math.round((d.total / metrics.maxDaily) * 100)) : 8;
+            return (
+              <div
+                key={d.day}
+                className="flex-1 h-full flex flex-col justify-end group relative"
+                title={`${d.label}: ${d.total} aktivitas`}
+              >
+                <div
+                  className="w-full rounded-t-[5px] transition-all duration-300"
+                  style={{
+                    height: `${heightPct}%`,
+                    background:
+                      d.total > 0
+                        ? 'linear-gradient(180deg, var(--steel-blue) 0%, rgba(15, 98, 172, 0.55) 100%)'
+                        : 'var(--border-hairline)',
+                    opacity: d.total > 0 ? 0.92 : 0.45,
+                  }}
+                />
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center justify-between text-[10.5px] font-mono" style={{ color: 'var(--text-muted)' }}>
+          <span>{metrics.trend14d[0]?.label}</span>
+          <span>Hari Ini</span>
         </div>
       </section>
 
