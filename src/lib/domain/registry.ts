@@ -476,9 +476,9 @@ export function extractFileExtension(fileName?: string | null): string {
 }
 
 /**
- * Formats a Date in Asia/Jakarta (WIB) as YYYY-DD-MM (e.g. 2026-17-12).
+ * Formats a Date in Asia/Jakarta (WIB) as ISO YYYY-MM-DD (e.g. 2026-12-26).
  */
-export function formatDateYyyyDdMm(date = new Date()): string {
+export function formatDateYyyyMmDd(date = new Date()): string {
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Jakarta',
     year: 'numeric',
@@ -486,9 +486,25 @@ export function formatDateYyyyDdMm(date = new Date()): string {
     day: '2-digit',
   }).formatToParts(date);
   const yyyy = parts.find((p) => p.type === 'year')?.value || String(date.getFullYear());
-  const dd = parts.find((p) => p.type === 'day')?.value || String(date.getDate()).padStart(2, '0');
   const mm = parts.find((p) => p.type === 'month')?.value || String(date.getMonth() + 1).padStart(2, '0');
-  return `${yyyy}-${dd}-${mm}`;
+  const dd = parts.find((p) => p.type === 'day')?.value || String(date.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+/**
+ * Formats a concise, unambiguous log target label.
+ * For equipment under a panel/folder, returns "<Parent> / <Equipment>" (e.g. "MCP-CM01 / PLC-MAIN").
+ */
+export function formatNodeLogTarget(
+  node: Pick<TreeNodeRecord, 'kind' | 'name'>,
+  parentName?: string | null
+): string {
+  const cleanParent = (parentName || '').trim();
+  const cleanName = (node.name || '').trim();
+  if (node.kind === 'equipment' && cleanParent) {
+    return `${cleanParent} / ${cleanName}`;
+  }
+  return cleanName;
 }
 
 export function sanitizeFilenameSegment(text?: string | null): string {
@@ -501,7 +517,7 @@ export function sanitizeFilenameSegment(text?: string | null): string {
 
 /**
  * Builds the standardized PRN2 program filename:
- * [nama_sub_item_panel]_[nama_equipment]_[versi]_[YYYY-DD-MM].[ext]
+ * [nama_sub_item_panel]_[nama_equipment]_[versi]_[YYYY-MM-DD].[ext]
  */
 export function buildStandardProgramFileName(params: {
   parentName?: string | null;
@@ -513,7 +529,7 @@ export function buildStandardProgramFileName(params: {
   const panelSeg = sanitizeFilenameSegment(params.parentName);
   const equipSeg = sanitizeFilenameSegment(params.equipmentName) || 'Equipment';
   const verSeg = sanitizeFilenameSegment(params.version || 'v1.0') || 'v1.0';
-  const dateSeg = formatDateYyyyDdMm(params.date);
+  const dateSeg = formatDateYyyyMmDd(params.date);
   const ext = normalizeExtension(params.extension);
   const base = panelSeg
     ? `${panelSeg}_${equipSeg}_${verSeg}_${dateSeg}`

@@ -153,10 +153,18 @@ export function RepositoryOverview({
     const versionLogs = logs.filter((l) => l.category === 'VERSION');
     const recentLogs = (versionLogs.length > 0 ? versionLogs : logs).slice(0, 5);
 
-    // Map equipment name -> id for clickable recent logs
+    // Map node target label -> id for clickable recent logs (supports "Panel / Equipment" and plain name)
+    const nodeById = new Map(nodes.map((n) => [n.id, n]));
     const equipByName = new Map<string, string>();
     for (const n of nodes) {
-      equipByName.set(n.name.toLowerCase(), n.id);
+      const parent = n.parentId ? nodeById.get(n.parentId) : undefined;
+      if (n.kind === 'equipment' && parent) {
+        equipByName.set(`${parent.name} / ${n.name}`.toLowerCase(), n.id);
+      }
+      const plainKey = n.name.toLowerCase();
+      if (!equipByName.has(plainKey)) {
+        equipByName.set(plainKey, n.id);
+      }
     }
 
     return {

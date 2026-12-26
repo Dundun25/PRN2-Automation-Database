@@ -7,6 +7,7 @@ import {
   fetchDriveFileStream,
   isDriveConfigured,
 } from '@/lib/gdrive/client';
+import { formatNodeLogTarget } from '@/lib/domain/registry';
 import { findVersionById, recordActivityLog } from '@/lib/store/repository';
 
 export async function GET(
@@ -23,12 +24,12 @@ export async function GET(
       return NextResponse.json({ error: 'Versi file tidak ditemukan.' }, { status: 404 });
     }
 
-    const { version, node } = found;
+    const { version, node, parentName } = found;
 
     await recordActivityLog(
       'DOWNLOAD',
       'Download Backup',
-      node.name,
+      formatNodeLogTarget(node, parentName),
       `Mengunduh ${version.fileName} (${version.version} • ${version.sizeMB.toFixed(1)} MB)`,
       formatActorLabel(user)
     );

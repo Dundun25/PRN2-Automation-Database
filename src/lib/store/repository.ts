@@ -16,6 +16,7 @@ import {
   configBlockRegistry,
   enrichNodeSummaries,
   extractFileExtension,
+  formatNodeLogTarget,
   formatNowWib,
   getNextVersionString,
   normalizeExtension,
@@ -805,10 +806,15 @@ export async function createNode(input: CreateNodeInput): Promise<TreeNodeRecord
     }
   }
 
+  const logParentName =
+    record.kind === 'equipment' && record.parentId
+      ? (await listAllNodes()).find((n) => n.id === record.parentId)?.name ?? null
+      : null;
+
   await recordActivityLog(
     'EXPLORER',
     record.kind === 'folder' ? 'Create Item' : 'Add Equipment',
-    record.name,
+    formatNodeLogTarget(record, logParentName),
     record.kind === 'folder'
       ? `Menambahkan ${record.folderType} baru ke Plant Explorer.`
       : `Menambahkan ${record.equipType} ${record.model} (${record.fileName}).`,
@@ -854,14 +860,44 @@ export async function updateNode(
       ? normalizeExtension(patch.allowedExtension) || null
       : existing.allowedExtension ?? null;
 
+  const nextName = patch.name !== undefined ? patch.name.trim() : existing.name;
+  const nextFolderType =
+    patch.folderType !== undefined ? patch.folderType.trim() : existing.folderType;
+  const nextSymbol = patch.symbol !== undefined ? patch.symbol : existing.symbol;
+
+  let nextClassId = patch.classId !== undefined ? patch.classId : existing.classId;
+  let nextPanelSpec = patch.panelSpec !== undefined ? patch.panelSpec : existing.panelSpec;
+  if (
+    existing.kind === 'folder' &&
+    (patch.folderType !== undefined || patch.symbol !== undefined) &&
+    patch.panelSpec === undefined
+  ) {
+    const nextIsPanel =
+      nextSymbol === 'panel' || (nextFolderType || '').toLowerCase().includes('panel');
+    nextClassId = nextIsPanel ? 'Panel' : nextFolderType || 'Item';
+    nextPanelSpec = nextIsPanel
+      ? existing.panelSpec || {
+          panelCode: nextName.split(' ')[0] || nextName,
+          panelCategory: 'Control Panel',
+          enclosureSpec: '',
+          safetyDrawing: '',
+          powerSource: '380VAC 3P+N+PE 50Hz',
+          incomingBreaker: '',
+          controlVoltage: '24VDC',
+          networkSwitch: '',
+          keyPic: '',
+        }
+      : null;
+  }
+
   const updated: TreeNodeRecord = enrichNodeSummaries({
     ...existing,
-    name: patch.name !== undefined ? patch.name.trim() : existing.name,
+    name: nextName,
     parentId: patch.parentId !== undefined ? patch.parentId : existing.parentId,
-    folderType: patch.folderType !== undefined ? patch.folderType.trim() : existing.folderType,
-    symbol: patch.symbol !== undefined ? patch.symbol : existing.symbol,
-    panelSpec: patch.panelSpec !== undefined ? patch.panelSpec : existing.panelSpec,
-    classId: patch.classId !== undefined ? patch.classId : existing.classId,
+    folderType: nextFolderType,
+    symbol: nextSymbol,
+    panelSpec: nextPanelSpec,
+    classId: nextClassId,
     equipType: patch.classId !== undefined ? patch.classId : existing.equipType,
     brand: patch.brand !== undefined ? patch.brand.trim() : existing.brand,
     cpuModel: patch.cpuModel !== undefined ? patch.cpuModel.trim() : existing.cpuModel,
@@ -983,11 +1019,16 @@ export async function updateNode(
           ? 'Edit Item'
           : 'Edit Equipment';
 
+  const updatedParentName = updated.parentId
+    ? all.find((n) => n.id === updated.parentId)?.name ?? null
+    : null;
+  const logTarget = formatNodeLogTarget(updated, updatedParentName);
+
   await recordActivityLog(
     'EXPLORER',
     actionLabel,
-    updated.name,
-    `Memperbarui ${updated.name}${updated.kind === 'equipment' ? ` (${updated.configBlocks.length} konfigurasi)` : ''}.`,
+    logTarget,
+    `Memperbarui ${logTarget}${updated.kind === 'equipment' ? ` (${updated.configBlocks.length} konfigurasi)` : ''}.`,
     patch.engineer
   );
 
@@ -1074,11 +1115,14 @@ export async function deleteNodeCascade(
     await getDb().delete(nodes).where(inArray(nodes.id, idList));
   }
 
+  const targetParentName = target.parentId ? byId.get(target.parentId)?.name ?? null : null;
+  const deleteTargetLabel = formatNodeLogTarget(target, targetParentName);
+
   await recordActivityLog(
     'EXPLORER',
     'Delete Item',
-    target.name,
-    `Menghapus ${target.name} (${idList.length} node total).`,
+    deleteTargetLabel,
+    `Menghapus ${deleteTargetLabel} (${idList.length} node total).`,
     engineer
   );
 
@@ -1104,7 +1148,8 @@ export async function checkOutEquipment(
   const nowStr = formatNowWib();
 
   if (!isDatabaseConfigured()) {
-    const storeNode = getDemoStore().nodes.find((n) => n.id === nodeId && n.kind === 'equipment');
+    const storeNodes = getDemoStore().nodes;
+    const storeNode = storeNodes.find((n) => n.id === nodeId && n.kind === 'equipment');
     if (!storeNode) return null;
     if (storeNode.status === 'checked_out') {
       throw new ConflictError(
@@ -1115,7 +1160,16 @@ export async function checkOutEquipment(
     storeNode.checkedOutBy = engineer;
     storeNode.checkedOutTime = nowStr;
     storeNode.checkedOutNote = note;
-    await recordActivityLog('VERSION', 'Check-Out Lock', storeNode.name, `Dikunci untuk edit — ${note}`, engineer);
+    const demoParentName = storeNode.parentId
+      ? storeNodes.find((n) => n.id === storeNode.parentId)?.name ?? null
+      : null;
+    await recordActivityLog(
+      'VERSION',
+      'Check-Out Lock',
+      formatNodeLogTarget(storeNode, demoParentName),
+      `Dikunci untuk edit — ${note}`,
+      engineer
+    );
     return enrichNodeSummaries({ ...storeNode });
   }
 
@@ -1137,7 +1191,7 @@ export async function checkOutEquipment(
         or(isNull(nodes.status), ne(nodes.status, 'checked_out'))
       )
     )
-    .returning({ id: nodes.id, name: nodes.name });
+    .returning({ id: nodes.id, name: nodes.name, parentId: nodes.parentId });
 
   if (locked.length === 0) {
     // Either node does not exist, or another user already checked it out!
@@ -1161,9 +1215,19 @@ export async function checkOutEquipment(
     return null;
   }
 
-  await recordActivityLog('VERSION', 'Check-Out Lock', locked[0].name, `Dikunci untuk edit — ${note}`, engineer);
   const all = await listAllNodes();
-  return all.find((n) => n.id === nodeId) || null;
+  const lockedNode = all.find((n) => n.id === nodeId) || null;
+  const lockedParentName = locked[0].parentId
+    ? all.find((n) => n.id === locked[0].parentId)?.name ?? null
+    : null;
+  await recordActivityLog(
+    'VERSION',
+    'Check-Out Lock',
+    formatNodeLogTarget({ kind: 'equipment', name: locked[0].name }, lockedParentName),
+    `Dikunci untuk edit — ${note}`,
+    engineer
+  );
+  return lockedNode;
 }
 
 export async function cancelCheckOutEquipment(
@@ -1204,10 +1268,13 @@ export async function cancelCheckOutEquipment(
     }
   }
 
+  const cancelParentName = eqNode.parentId
+    ? all.find((n) => n.id === eqNode.parentId)?.name ?? null
+    : null;
   await recordActivityLog(
     'VERSION',
     'Cancel Check-Out',
-    eqNode.name,
+    formatNodeLogTarget(eqNode, cancelParentName),
     `Lock dibatalkan (sebelumnya dikunci oleh ${prevEng}).`,
     engineer
   );
@@ -1293,7 +1360,7 @@ export async function attachInitialVersionFile(
   await recordActivityLog(
     'VERSION',
     'Initial Push v1.0',
-    eqNode.name,
+    formatNodeLogTarget(eqNode, parentNode?.name),
     `Upload program awal ${finalFileName} (${(sizeBytes / (1024 * 1024)).toFixed(2)} MB).`,
     input.engineer || 'Syahdan Hanif (Shift 1)'
   );
@@ -1398,7 +1465,7 @@ export async function checkInEquipmentVersion(
   await recordActivityLog(
     'VERSION',
     'Check-In Version',
-    eqNode.name,
+    formatNodeLogTarget(eqNode, parentNode?.name),
     `Upload versi ${newVer.version} (${newVer.fileName}) — ${newVer.note}`,
     newVer.engineer
   );
@@ -1442,11 +1509,15 @@ export async function restoreEquipmentVersion(
 export async function findVersionById(versionId: string): Promise<{
   version: NodeVersionRecord;
   node: TreeNodeRecord;
+  parentName: string | null;
 } | null> {
   const all = await listAllNodes();
   for (const n of all) {
     const v = (n.versions || []).find((item) => item.id === versionId);
-    if (v) return { version: v, node: n };
+    if (v) {
+      const parentName = n.parentId ? all.find((p) => p.id === n.parentId)?.name ?? null : null;
+      return { version: v, node: n, parentName };
+    }
   }
   return null;
 }
