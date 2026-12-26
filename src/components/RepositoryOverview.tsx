@@ -64,6 +64,7 @@ export function RepositoryOverview({
 }: RepositoryOverviewProps) {
   const [mixTab, setMixTab] = useState<MixTab>('brand');
   const [recentOpen, setRecentOpen] = useState(true);
+  const [hoveredDayIdx, setHoveredDayIdx] = useState<number | null>(null);
 
   const metrics = useMemo(() => {
     const folders = nodes.filter((n) => n.kind === 'folder');
@@ -145,42 +146,45 @@ export function RepositoryOverview({
     const typeMix = countBy((e) => e.equipType);
     const softwareMix = countBy((e) => e.software);
 
-    // 14-day activity trend (WIB)
+    // 30-day activity trend (WIB)
     const today = getTodayWibDate();
     const dayKeys: string[] = [];
-    for (let i = 13; i >= 0; i -= 1) {
+    for (let i = 29; i >= 0; i -= 1) {
       const d = new Date(today.getTime() - i * 86400000);
       dayKeys.push(d.toISOString().slice(0, 10));
     }
-    const dayCounts = new Map<string, { total: number; version: number; download: number }>();
-    for (const k of dayKeys) dayCounts.set(k, { total: 0, version: 0, download: 0 });
+    const dayCounts = new Map<string, { total: number; version: number; download: number; explorer: number }>();
+    for (const k of dayKeys) dayCounts.set(k, { total: 0, version: 0, download: 0, explorer: 0 });
 
-    const cutoff30 = new Date(today.getTime() - 29 * 86400000).toISOString().slice(0, 10);
-    let checkIns30d = 0;
+    const cutoff30 = dayKeys[0];
+    let total30d = 0;
+    let version30d = 0;
     let downloads30d = 0;
 
     for (const log of logs) {
       const key = parseWibDayKey(log.timestamp) || parseWibDayKey(log.createdAt);
-      if (!key) continue;
-      if (key >= cutoff30) {
-        const act = (log.action || '').toLowerCase();
-        if (act.includes('check-in') || act.includes('upload') || act.includes('restore')) checkIns30d += 1;
-        if (log.category === 'DOWNLOAD' || act.includes('download')) downloads30d += 1;
-      }
+      if (!key || key < cutoff30) continue;
       const bucket = dayCounts.get(key);
-      if (bucket) {
-        bucket.total += 1;
-        if (log.category === 'VERSION') bucket.version += 1;
-        if (log.category === 'DOWNLOAD') bucket.download += 1;
+      if (!bucket) continue;
+      bucket.total += 1;
+      total30d += 1;
+      if (log.category === 'VERSION') {
+        bucket.version += 1;
+        version30d += 1;
+      } else if (log.category === 'DOWNLOAD') {
+        bucket.download += 1;
+        downloads30d += 1;
+      } else {
+        bucket.explorer += 1;
       }
     }
 
-    const trend14d = dayKeys.map((k) => ({
+    const trend30d = dayKeys.map((k) => ({
       day: k,
       label: formatDayShort(k),
       ...dayCounts.get(k)!,
     }));
-    const maxDaily = Math.max(1, ...trend14d.map((d) => d.total));
+    const maxDaily = Math.max(1, ...trend30d.map((d) => d.total));
 
     // Recent program/version changes (fallback to all logs if no VERSION logs yet)
     const versionLogs = logs.filter((l) => l.category === 'VERSION');
@@ -199,9 +203,10 @@ export function RepositoryOverview({
       brandMix,
       typeMix,
       softwareMix,
-      trend14d,
+      trend30d,
       maxDaily,
-      checkIns30d,
+      total30d,
+      version30d,
       downloads30d,
       recentLogs,
       equipByName,
@@ -426,55 +431,209 @@ export function RepositoryOverview({
         </div>
       </section>
 
-      {/* ROW 2: 14-DAY ACTIVITY */}
-      <section className="ra-card p-5 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span
-            className="text-[11px] font-bold uppercase tracking-[0.08em]"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            Aktivitas 14 Hari
-          </span>
-          <div className="flex items-center gap-4 text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
-            <span>
-              Update 30h: <strong style={{ color: 'var(--text-primary)' }}>{metrics.checkIns30d}</strong>
-            </span>
-            <span>
-              Download 30h: <strong style={{ color: 'var(--text-primary)' }}>{metrics.downloads30d}</strong>
-            </span>
-          </div>
-        </div>
+      {/* ROW 2: 30-DAY INTERACTIVE ACTIVITY */}
+      {(() => {
+        const hoveredDay = hoveredDayIdx !== null ? metrics.trend30d[hoveredDayIdx] : null;
+        const tooltipAlignClass =
+          hoveredDayIdx !== null
+            ? hoveredDayIdx < 5
+              ? 'translate-x-0'
+              : hoveredDayIdx > 24
+              ? '-translate-x-full'
+              : '-translate-x-1/2'
+            : '-translate-x-1/2';
 
-        <div className="flex items-end gap-2 h-[64px] pt-1">
-          {metrics.trend14d.map((d) => {
-            const heightPct = d.total > 0 ? Math.max(16, Math.round((d.total / metrics.maxDaily) * 100)) : 8;
-            return (
-              <div
-                key={d.day}
-                className="flex-1 h-full flex flex-col justify-end group relative"
-                title={`${d.label}: ${d.total} aktivitas`}
-              >
-                <div
-                  className="w-full rounded-t-[5px] transition-all duration-300"
+        return (
+          <section className="ra-card overflow-visible p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span
+                  className="text-[11px] font-bold uppercase tracking-[0.08em]"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  Aktivitas 30 Hari
+                </span>
+                <span
+                  className="text-[11px] font-mono px-2 py-0.5 rounded-full"
                   style={{
-                    height: `${heightPct}%`,
-                    background:
-                      d.total > 0
-                        ? 'linear-gradient(180deg, var(--steel-blue) 0%, rgba(15, 98, 172, 0.55) 100%)'
-                        : 'var(--border-hairline)',
-                    opacity: d.total > 0 ? 0.92 : 0.45,
+                    backgroundColor: 'var(--bg-subtle)',
+                    color: 'var(--text-secondary)',
+                    border: '1px solid var(--border-hairline)',
                   }}
-                />
+                >
+                  {metrics.total30d} Total
+                </span>
               </div>
-            );
-          })}
-        </div>
 
-        <div className="flex items-center justify-between text-[10.5px] font-mono" style={{ color: 'var(--text-muted)' }}>
-          <span>{metrics.trend14d[0]?.label}</span>
-          <span>Hari Ini</span>
-        </div>
-      </section>
+              <div className="flex flex-wrap items-center gap-4 text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: 'var(--crimson)' }} />
+                  Versi <strong style={{ color: 'var(--text-primary)' }}>{metrics.version30d}</strong>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: 'var(--steel-blue)' }} />
+                  Download <strong style={{ color: 'var(--text-primary)' }}>{metrics.downloads30d}</strong>
+                </span>
+              </div>
+            </div>
+
+            {/* Interactive Chart Area */}
+            <div
+              className="relative pt-3 pb-1 select-none"
+              onMouseLeave={() => setHoveredDayIdx(null)}
+            >
+              {/* Floating Cursor Tooltip */}
+              {hoveredDay && hoveredDayIdx !== null && (
+                <div
+                  className={`pointer-events-none absolute -top-2 z-30 transition-all duration-150 ${tooltipAlignClass}`}
+                  style={{
+                    left: `${((hoveredDayIdx + 0.5) / metrics.trend30d.length) * 100}%`,
+                  }}
+                >
+                  <div
+                    className="rounded-[10px] px-3 py-2 text-[11.5px] whitespace-nowrap shadow-lg"
+                    style={{
+                      backgroundColor: 'var(--bg-card)',
+                      border: '1px solid var(--border-strong)',
+                      boxShadow: 'var(--shadow-menu)',
+                    }}
+                  >
+                    <div className="flex items-center justify-between gap-4 pb-1 mb-1 border-b" style={{ borderColor: 'var(--border-hairline)' }}>
+                      <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+                        {hoveredDay.label}
+                      </span>
+                      <span className="font-mono font-bold" style={{ color: 'var(--steel-blue)' }}>
+                        {hoveredDay.total}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: 'var(--crimson)' }} />
+                        Versi: <strong style={{ color: 'var(--text-primary)' }}>{hoveredDay.version}</strong>
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: 'var(--steel-blue)' }} />
+                        DL: <strong style={{ color: 'var(--text-primary)' }}>{hoveredDay.download}</strong>
+                      </span>
+                      {hoveredDay.explorer > 0 && (
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+                          Lain: <strong style={{ color: 'var(--text-primary)' }}>{hoveredDay.explorer}</strong>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Reference Gridlines + Bars */}
+              <div className="relative h-[112px]">
+                {/* Subtle Horizontal Guide Lines */}
+                <div className="pointer-events-none absolute inset-0 flex flex-col justify-between">
+                  {[metrics.maxDaily, Math.ceil(metrics.maxDaily / 2), 0].map((tick, idx) => (
+                    <div
+                      key={idx}
+                      className="w-full flex items-center gap-2"
+                      style={{
+                        borderTop: idx < 2 ? '1px dashed var(--border-hairline)' : '1px solid var(--border-hairline)',
+                      }}
+                    >
+                      <span
+                        className="text-[9.5px] font-mono -mt-3 ml-auto pr-0.5 opacity-65"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        {idx < 2 ? tick : ''}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                {/* 30 Interactive Columns */}
+                <div className="relative z-10 h-full flex items-end gap-[3px] sm:gap-1 pr-5">
+                  {metrics.trend30d.map((d, idx) => {
+                    const isHovered = hoveredDayIdx === idx;
+                    const isDimmed = hoveredDayIdx !== null && !isHovered;
+                    const totalHeightPct =
+                      d.total > 0 ? Math.max(12, Math.round((d.total / metrics.maxDaily) * 100)) : 5;
+                    const verShare = d.total > 0 ? (d.version / d.total) * 100 : 0;
+                    const dlShare = d.total > 0 ? (d.download / d.total) * 100 : 0;
+                    const expShare = d.total > 0 ? Math.max(0, 100 - verShare - dlShare) : 0;
+
+                    return (
+                      <div
+                        key={d.day}
+                        onMouseEnter={() => setHoveredDayIdx(idx)}
+                        onFocus={() => setHoveredDayIdx(idx)}
+                        onClick={() => setHoveredDayIdx((prev) => (prev === idx ? null : idx))}
+                        className="flex-1 h-full flex flex-col justify-end relative cursor-pointer rounded-[5px] transition-colors duration-150"
+                        style={{
+                          backgroundColor: isHovered ? 'var(--steel-blue-soft)' : 'transparent',
+                        }}
+                      >
+                        {/* Bar */}
+                        <div
+                          className="w-full rounded-t-[4px] overflow-hidden flex flex-col justify-end transition-all duration-200"
+                          style={{
+                            height: `${totalHeightPct}%`,
+                            opacity: d.total === 0 ? (isHovered ? 0.75 : 0.35) : isDimmed ? 0.42 : 1,
+                            transform: isHovered ? 'scaleX(1.12)' : 'scaleX(1)',
+                            boxShadow: isHovered && d.total > 0 ? '0 0 12px rgba(15, 98, 172, 0.32)' : 'none',
+                          }}
+                        >
+                          {d.total === 0 ? (
+                            <div className="w-full h-full" style={{ backgroundColor: 'var(--border-strong)' }} />
+                          ) : (
+                            <>
+                              {expShare > 0 && (
+                                <div
+                                  className="w-full"
+                                  style={{
+                                    height: `${expShare}%`,
+                                    backgroundColor: 'rgba(100, 116, 139, 0.55)',
+                                  }}
+                                />
+                              )}
+                              {dlShare > 0 && (
+                                <div
+                                  className="w-full"
+                                  style={{
+                                    height: `${dlShare}%`,
+                                    backgroundColor: 'var(--steel-blue)',
+                                  }}
+                                />
+                              )}
+                              {verShare > 0 && (
+                                <div
+                                  className="w-full"
+                                  style={{
+                                    height: `${verShare}%`,
+                                    backgroundColor: 'var(--crimson)',
+                                  }}
+                                />
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* X-Axis Labels */}
+            <div
+              className="flex items-center justify-between text-[10.5px] font-mono pr-5"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              <span>{metrics.trend30d[0]?.label}</span>
+              <span className="hidden sm:inline">{metrics.trend30d[10]?.label}</span>
+              <span className="hidden sm:inline">{metrics.trend30d[20]?.label}</span>
+              <span>Hari Ini</span>
+            </div>
+          </section>
+        );
+      })()}
 
       {/* ROW 3: RECENT PROGRAM CHANGES */}
       <section className="ra-card overflow-hidden">
