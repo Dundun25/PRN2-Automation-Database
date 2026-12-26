@@ -242,13 +242,14 @@ export function RepositoryOverview({
               Belum ada area terdaftar.
             </div>
           ) : (
-            <div className="divide-y" style={{ borderColor: 'var(--border-hairline)' }}>
+            <div>
               {metrics.areaRows.map((area) => (
                 <button
                   key={area.id}
                   type="button"
                   onClick={() => onSelectNode(area.id)}
-                  className="w-full py-2.5 px-2 -mx-2 rounded-[8px] flex items-center justify-between gap-3 text-left bg-transparent border-none cursor-pointer transition-colors hover:bg-[var(--bg-row-hover)]"
+                  className="w-full py-2.5 px-2 -mx-2 rounded-[8px] flex items-center justify-between gap-3 text-left bg-transparent border-0 border-b last:border-b-0 cursor-pointer transition-colors hover:bg-[var(--bg-row-hover)]"
+                  style={{ borderColor: 'var(--border-hairline)' }}
                 >
                   <div className="min-w-0 flex items-center gap-2.5 flex-1">
                     <span
@@ -601,7 +602,7 @@ export function RepositoryOverview({
       {/* ROW 3: RECENT PROGRAM CHANGES */}
       <section className="ra-card overflow-hidden">
         <div
-          className="px-5 py-3 flex items-center justify-between gap-3 border-b"
+          className="px-5 py-3.5 flex items-center justify-between gap-3 border-b"
           style={{ borderColor: recentOpen ? 'var(--border-hairline)' : 'transparent' }}
         >
           <button
@@ -637,59 +638,100 @@ export function RepositoryOverview({
         </div>
 
         {recentOpen && (
-          <div className="divide-y" style={{ borderColor: 'var(--border-hairline)' }}>
+          <div>
             {metrics.recentLogs.length === 0 ? (
-              <div className="py-6 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+              <div className="py-7 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
                 Belum ada riwayat aktivitas.
               </div>
             ) : (
               metrics.recentLogs.map((log) => {
                 const targetId = metrics.equipByName.get((log.target || '').toLowerCase());
+                const actLower = (log.action || '').toLowerCase();
+                const isCancel = actLower.includes('cancel') || actLower.includes('batal');
+                const isCheckOut = !isCancel && actLower.includes('check-out');
+                const isCheckIn = actLower.includes('check-in') || actLower.includes('upload') || actLower.includes('restore');
+
+                const shortAction = isCancel
+                  ? 'Batal Check-Out'
+                  : isCheckOut
+                  ? 'Check-Out'
+                  : actLower.includes('check-in')
+                  ? 'Check-In'
+                  : actLower.includes('restore')
+                  ? 'Restore'
+                  : log.action;
+
+                const badgeStyle: React.CSSProperties = isCheckOut
+                  ? { backgroundColor: 'var(--crimson-soft)', color: 'var(--crimson)' }
+                  : isCancel
+                  ? { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }
+                  : isCheckIn
+                  ? { backgroundColor: 'rgba(22, 163, 74, 0.10)', color: '#15803D' }
+                  : { backgroundColor: 'var(--steel-blue-soft)', color: 'var(--steel-blue)' };
+
+                const dotColor = isCheckOut
+                  ? 'var(--crimson)'
+                  : isCancel
+                  ? 'var(--text-muted)'
+                  : isCheckIn
+                  ? '#16A34A'
+                  : 'var(--steel-blue)';
+
+                const shortUser = (log.engineer || '').replace(/\s*\([^)]*\)\s*$/, '').trim() || log.engineer;
+
                 return (
                   <div
                     key={log.id}
-                    className="px-5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-[12.5px] hover:bg-[var(--bg-row-hover)] transition-colors"
+                    className="px-5 py-3.5 border-b last:border-b-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-6 hover:bg-[var(--bg-row-hover)] transition-colors"
+                    style={{ borderColor: 'var(--border-hairline)' }}
                   >
-                    <div className="min-w-0 flex items-center gap-2.5">
+                    <div className="min-w-0 flex-1 flex items-start gap-3">
                       <span
-                        className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0"
-                        style={{
-                          backgroundColor:
-                            log.action.toLowerCase().includes('check-out')
-                              ? 'var(--crimson-soft)'
-                              : 'var(--steel-blue-soft)',
-                          color:
-                            log.action.toLowerCase().includes('check-out')
-                              ? 'var(--crimson)'
-                              : 'var(--steel-blue)',
-                        }}
-                      >
-                        {log.action}
-                      </span>
-                      {targetId ? (
-                        <button
-                          type="button"
-                          onClick={() => onSelectNode(targetId)}
-                          className="font-semibold truncate bg-transparent border-none p-0 cursor-pointer hover:underline text-left"
-                          style={{ color: 'var(--text-primary)' }}
-                        >
-                          {log.target}
-                        </button>
-                      ) : (
-                        <span className="font-semibold truncate">{log.target}</span>
-                      )}
-                      {log.detail && (
-                        <span className="truncate hidden md:inline" style={{ color: 'var(--text-muted)' }}>
-                          — {log.detail}
-                        </span>
-                      )}
+                        className="w-2 h-2 rounded-full flex-shrink-0 mt-[7px]"
+                        style={{ backgroundColor: dotColor }}
+                      />
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {targetId ? (
+                            <button
+                              type="button"
+                              onClick={() => onSelectNode(targetId)}
+                              className="text-[13px] font-semibold bg-transparent border-none p-0 cursor-pointer hover:underline text-left"
+                              style={{ color: 'var(--text-primary)' }}
+                            >
+                              {log.target}
+                            </button>
+                          ) : (
+                            <span className="text-[13px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+                              {log.target}
+                            </span>
+                          )}
+                          <span
+                            className="text-[10.5px] font-semibold px-2 py-0.5 rounded-md flex-shrink-0"
+                            style={badgeStyle}
+                          >
+                            {shortAction}
+                          </span>
+                        </div>
+                        {log.detail && (
+                          <p
+                            className="text-[12px] truncate leading-relaxed"
+                            style={{ color: 'var(--text-muted)' }}
+                            title={log.detail}
+                          >
+                            {log.detail}
+                          </p>
+                        )}
+                      </div>
                     </div>
-                    <div
-                      className="flex items-center gap-3 text-[11.5px] flex-shrink-0"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      <span>{log.engineer}</span>
-                      <span className="font-mono">{log.timestamp}</span>
+
+                    <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-1 pl-5 sm:pl-0 flex-shrink-0">
+                      <span className="font-mono text-[11.5px]" style={{ color: 'var(--text-secondary)' }}>
+                        {log.timestamp}
+                      </span>
+                      <span className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
+                        {shortUser}
+                      </span>
                     </div>
                   </div>
                 );
